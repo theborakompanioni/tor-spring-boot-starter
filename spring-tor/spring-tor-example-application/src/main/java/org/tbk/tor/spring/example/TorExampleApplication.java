@@ -60,59 +60,37 @@ public class TorExampleApplication {
     @Bean
     @Profile("!test")
     public ApplicationRunner applicationHiddenServiceInfoRunner() {
-        return args -> {
-            Optional<String> httpUrl = applicationHiddenServiceDefinition.getVirtualHost()
-                    .map(val -> "http://" + val + ":" + applicationHiddenServiceDefinition.getVirtualPort());
-
-            log.info("=================================================");
-            log.info("url: {}", httpUrl.orElse("unavailable"));
-            log.info("virtual host: {}", applicationHiddenServiceDefinition.getVirtualHost().orElse("unknown"));
-            log.info("virtual port: {}", applicationHiddenServiceDefinition.getVirtualPort());
-            log.info("host: {}", applicationHiddenServiceDefinition.getHost());
-            log.info("port: {}", applicationHiddenServiceDefinition.getPort());
-            log.info("directory: {}", applicationHiddenServiceDefinition.getDirectory().getAbsolutePath());
-            httpUrl.ifPresent(url -> {
-                log.info("-------------------------------------------------");
-                try {
-                    log.info("run: curl --verbose --proxy socks5h://localhost:{} {}/index.html -v", tor.getProxy("localhost").getPort(), url);
-                } catch (TorCtlException e) {
-                    log.warn("Could not get tor proxy port");
-                }
-            });
-            log.info("=================================================");
-        };
+        return args -> logHiddenServiceInfo(applicationHiddenServiceDefinition);
     }
 
     @Bean
     @Profile("!test")
     public ApplicationRunner allOtherHiddenServicesInfoRunner(List<HiddenServiceDefinition> hiddenServices) {
-        return args -> {
-            List<HiddenServiceDefinition> otherHiddenServices = hiddenServices.stream()
-                    .filter(val -> val != applicationHiddenServiceDefinition)
-                    .toList();
+        return args -> hiddenServices.stream()
+                .filter(val -> val != applicationHiddenServiceDefinition)
+                .forEach(this::logHiddenServiceInfo);
+    }
 
-            otherHiddenServices.forEach(hiddenService -> {
-                Optional<String> httpUrl = applicationHiddenServiceDefinition.getVirtualHost()
-                        .map(val -> "http://" + val + ":" + applicationHiddenServiceDefinition.getVirtualPort());
+    private void logHiddenServiceInfo(HiddenServiceDefinition hiddenService) {
+        Optional<String> httpUrl = hiddenService.getVirtualHost()
+                .map(val -> "http://" + val + ":" + hiddenService.getVirtualPort());
 
-                log.info("=================================================");
-                log.info("url: {}", httpUrl.orElse("unavailable"));
-                log.info("virtual host: {}", applicationHiddenServiceDefinition.getVirtualHost().orElse("unknown"));
-                log.info("virtual port: {}", applicationHiddenServiceDefinition.getVirtualPort());
-                log.info("host: {}", applicationHiddenServiceDefinition.getHost());
-                log.info("port: {}", applicationHiddenServiceDefinition.getPort());
-                log.info("directory: {}", applicationHiddenServiceDefinition.getDirectory().getAbsolutePath());
-                httpUrl.ifPresent(url -> {
-                    log.info("-------------------------------------------------");
-                    try {
-                        log.info("run: curl --verbose --proxy socks5h://localhost:{} {}/index.html -v", tor.getProxy("localhost").getPort(), url);
-                    } catch (TorCtlException e) {
-                        log.warn("Could not get tor proxy port");
-                    }
-                });
-                log.info("=================================================");
-            });
-        };
+        log.info("=================================================");
+        log.info("url: {}", httpUrl.orElse("unavailable"));
+        log.info("virtual host: {}", hiddenService.getVirtualHost().orElse("unknown"));
+        log.info("virtual port: {}", hiddenService.getVirtualPort());
+        log.info("host: {}", hiddenService.getHost());
+        log.info("port: {}", hiddenService.getPort());
+        log.info("directory: {}", hiddenService.getDirectory().getAbsolutePath());
+        httpUrl.ifPresent(url -> {
+            log.info("-------------------------------------------------");
+            try {
+                log.info("run: curl --verbose --proxy socks5h://localhost:{} {}/index.html -v", tor.getProxy("localhost").getPort(), url);
+            } catch (TorCtlException e) {
+                log.warn("Could not get tor proxy port");
+            }
+        });
+        log.info("=================================================");
     }
 
     @Bean
