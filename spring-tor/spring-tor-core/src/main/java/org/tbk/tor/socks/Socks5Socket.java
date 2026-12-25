@@ -7,6 +7,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -76,9 +77,12 @@ public final class Socks5Socket extends Socket {
      */
     @SuppressFBWarnings(value = "UNENCRYPTED_SOCKET", justification = "SOCKS is plain text, protocols on top may use TLS")
     public Socks5Socket(InetSocketAddress proxyAddress, String username, String password) {
+        // validate before the socket is created
         this.proxyAddress = requireNonNull(proxyAddress, "'proxyAddress' must not be null");
         this.username = requireField(username, "username");
         this.password = requireField(password, "password");
+        // connect to the SOCKS proxy directly: Socket() would use a SOCKS proxy of the default ProxySelector
+        super(Proxy.NO_PROXY);
     }
 
     private static byte[] requireField(String value, String name) {

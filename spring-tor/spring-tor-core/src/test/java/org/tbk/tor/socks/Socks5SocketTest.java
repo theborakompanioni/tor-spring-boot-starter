@@ -12,9 +12,14 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
 import java.net.ServerSocket;
 import java.net.UnixDomainSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -93,6 +98,31 @@ class Socks5SocketTest {
             socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS);
 
             assertThat(get(socket, "example.org"), is("identity-1"));
+        }
+    }
+
+    @Test
+    void itShouldConnectToProxyDirectlyIgnoringDefaultProxySelector() throws IOException {
+        ProxySelector defaultProxySelector = ProxySelector.getDefault();
+        // e.g. a global SOCKS proxy configured via system property "socksProxyHost": an unreachable one here
+        InetSocketAddress unreachable = new InetSocketAddress(InetAddress.getLoopbackAddress(), 1);
+        ProxySelector.setDefault(new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                return List.of(new Proxy(Proxy.Type.SOCKS, unreachable));
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException e) {
+                // nothing to do
+            }
+        });
+        try (Socks5Socket socket = Socks5Socket.isolated(server.getAddress(), "identity-1")) {
+            socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS);
+
+            assertThat(get(socket, "example.org"), is("identity-1"));
+        } finally {
+            ProxySelector.setDefault(defaultProxySelector);
         }
     }
 
@@ -199,7 +229,7 @@ class Socks5SocketTest {
             Thread.ofVirtual().start(() -> {
                 try (var client = notSocks.accept()) {
                     client.getOutputStream().write("HTTP/1.1 400 Bad Request\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-                } catch (IOException e) {
+                } catch (IOException _) {
                     // ignore
                 }
             });
