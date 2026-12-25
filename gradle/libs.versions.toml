@@ -2,7 +2,6 @@
 [versions]
 guava = "33.7.1-jre"
 httpclient4 = "4.5.14"
-netlayer = "09c287b457"
 kmpTor = "2.6.0"
 kmpTorResource = "409.5.0"
 lombok = "1.18.48"
@@ -16,14 +15,9 @@ guava = { module = "com.google.guava:guava", version.ref = "guava" }
 spotbugs-annotations = { module = "com.github.spotbugs:spotbugs-annotations", version.ref = "spotbugs" }
 findsecbugs-plugin = { module = "com.h3xstream.findsecbugs:findsecbugs-plugin", version.ref = "findsecbugsPlugin" }
 spring-boot-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "springBootPlugin" }
-netlayer-tor-native = { module = "com.github.bisq-network.netlayer:tor.native", version.ref = "netlayer" }
-netlayer-tor-external = { module = "com.github.bisq-network.netlayer:tor.external", version.ref = "netlayer" }
 kmp-tor-runtime = { module = "io.matthewnelson.kmp-tor:runtime-jvm", version.ref = "kmpTor" }
 kmp-tor-resource-exec = { module = "io.matthewnelson.kmp-tor:resource-exec-tor-jvm", version.ref = "kmpTorResource" }
 httpclient4 = { module = "org.apache.httpcomponents:httpclient", version.ref = "httpclient4" }
-
-[bundles]
-netlayer = ["netlayer-tor-native", "netlayer-tor-external"]
 
 [plugins]
 nebula-release = { id = "nebula.release", version = "21.1.3" }

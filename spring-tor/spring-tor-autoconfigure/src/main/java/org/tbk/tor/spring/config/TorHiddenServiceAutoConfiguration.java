@@ -67,9 +67,14 @@ public class TorHiddenServiceAutoConfiguration {
         static class OnServerPortSpecified {
         }
 
+        @ConditionalOnProperty(name = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
+        static class OnEmbeddedMode {
+            // only an embedded tor can publish the application as hidden service
+        }
+
         @ConditionalOnMissingBean(HiddenServiceDefinition.class)
         static class OnMissingBean {
-            // this conditional is necessary till netlayer supports more than one hidden service in torrc file
+            // do not publish the application if hidden services are defined by the user
         }
     }
 }

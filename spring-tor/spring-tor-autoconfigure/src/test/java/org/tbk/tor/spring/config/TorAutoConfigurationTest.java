@@ -1,16 +1,16 @@
 package org.tbk.tor.spring.config;
 
 import com.google.common.collect.ImmutableList;
-import org.berndpruenster.netlayer.tor.HiddenServiceSocket;
-import org.berndpruenster.netlayer.tor.Tor;
-import org.berndpruenster.netlayer.tor.Torrc;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
+import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
 
@@ -18,6 +18,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
 class TorAutoConfigurationTest {
+
     // order of the autoconfig classes is important here!
     private static final Class<?>[] autoConfigClasses = new Class[]{
             TorHiddenServiceAutoConfiguration.class,
@@ -28,39 +29,43 @@ class TorAutoConfigurationTest {
     };
 
     private static final List<String> beanNames = ImmutableList.<String>builder()
-            .add("nativeTor")
-            .add("nativeTorFactory")
             .add("torClient")
             .add("torHttpClient")
             .add("torInfoContributor")
-            .add("torHiddenServiceSocketFactory")
             .build();
 
     // these beans will be created when "autoPublishEnabled" is true and the app is a web application
     private static final List<String> autoPublishEnabledAndWebAppBeanNames = ImmutableList.<String>builder()
             .add("applicationHiddenServiceDefinition")
-            .add("torrcWithHiddenServiceDefinitions")
             .add("hiddenServiceInfoContributor")
             .add("onionLocationHeaderFilter")
             .build();
 
-    // these beans will be created when "autoPublishEnabled" is false or the app is not a web application
-    private static final List<String> autoPublishDisabledOrNonWebAppBeanNames = ImmutableList.<String>builder()
-            .add("torrc")
-            .build();
-
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner();
+
     private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner();
 
+    // kmp-tor fixes the configuration of a working directory when tor is started the first time in a JVM,
+    // hence tests that start tor with different hidden services must use separate working directories.
+    private static String workingDirectory(String name) {
+        return "org.tbk.tor.working-directory=build/tmp/tor-autoconfiguration-test/" + name;
+    }
+
+    private static ServerProperties serverProperties() {
+        // fake a running webserver for the hidden service to bind to
+        ServerProperties serverProperties = new ServerProperties();
+        serverProperties.setPort(13337);
+        return serverProperties;
+    }
+
     @Test
-    public void noBeansCreated() {
+    void noBeansCreated() {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues("org.tbk.tor.enabled=false")
                 .run(context -> {
                     List<String> allBeanNames = ImmutableList.<String>builder()
                             .addAll(beanNames)
                             .addAll(autoPublishEnabledAndWebAppBeanNames)
-                            .addAll(autoPublishDisabledOrNonWebAppBeanNames)
                             .build();
 
                     allBeanNames.forEach(name -> {
@@ -68,106 +73,98 @@ class TorAutoConfigurationTest {
                         assertThat(name + " is NOT available as bean", beanWithNameIsAvailable, is(false));
                     });
 
-                    Map<String, Tor> torBeans = context.getBeansOfType(Tor.class);
-                    assertThat(torBeans.values(), is(empty()));
-
                     Map<String, TorClient> torClientBeans = context.getBeansOfType(TorClient.class);
                     assertThat(torClientBeans.values(), is(empty()));
 
-                    Map<String, Torrc> torrcBeans = context.getBeansOfType(Torrc.class);
-                    assertThat(torrcBeans.values(), is(empty()));
-
                     Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
                     assertThat(hiddenServiceBeans.values(), is(empty()));
-
-                    Map<String, HiddenServiceSocket> hiddenServiceSocketBeans = context.getBeansOfType(HiddenServiceSocket.class);
-                    assertThat(hiddenServiceSocketBeans.values(), is(empty()));
                 });
     }
 
     @Test
-    public void torBeansCreated() {
+    void torBeansCreated() {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues(workingDirectory("non-web"))
                 .run(context -> {
                     beanNames.forEach(name -> {
                         boolean beanWithNameIsAvailable = context.containsBean(name);
                         assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
                     });
 
-                    autoPublishDisabledOrNonWebAppBeanNames.forEach(name -> {
-                        boolean beanWithNameIsAvailable = context.containsBean(name);
-                        assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
-                    });
-
-                    Map<String, Tor> torBeans = context.getBeansOfType(Tor.class);
-                    assertThat(torBeans.values(), hasSize(1));
-
-                    Map<String, TorClient> torClientBeans = context.getBeansOfType(TorClient.class);
-                    assertThat(torClientBeans.values(), hasSize(1));
-
-                    Map<String, Torrc> torrcBeans = context.getBeansOfType(Torrc.class);
-                    assertThat(torrcBeans.values(), hasSize(1));
+                    assertThat(context.getBean(TorClient.class), is(instanceOf(EmbeddedTorClient.class)));
 
                     Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
                     assertThat(hiddenServiceBeans.values(), is(empty()));
-
-                    Map<String, HiddenServiceSocket> hiddenServiceSocketBeans = context.getBeansOfType(HiddenServiceSocket.class);
-                    assertThat(hiddenServiceSocketBeans.values(), is(empty()));
                 });
     }
 
     @Test
-    public void torBeansCreatedInWebContext() {
+    void torBeansCreatedInWebContext() {
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
-                .withPropertyValues("server.port=13337")
-                .withBean(ServerProperties.class, () -> {
-                    // fake a running webserver for the hidden service to bind to
-                    ServerProperties serverProperties = new ServerProperties();
-                    serverProperties.setPort(13337);
-                    return serverProperties;
-                })
+                .withPropertyValues(workingDirectory("web"), "server.port=13337")
+                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
                 .run(context -> {
                     autoPublishEnabledAndWebAppBeanNames.forEach(name -> {
                         boolean beanWithNameIsAvailable = context.containsBean(name);
                         assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
-                    });
-
-                    autoPublishDisabledOrNonWebAppBeanNames.forEach(name -> {
-                        boolean beanWithNameIsAvailable = context.containsBean(name);
-                        assertThat(name + " is NOT available as bean", beanWithNameIsAvailable, is(false));
                     });
 
                     Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
                     assertThat(hiddenServiceBeans.values(), hasSize(1));
+
+                    HiddenServiceDefinition hiddenService = context.getBean(HiddenServiceDefinition.class);
+                    assertThat("hidden service has been published", hiddenService.getVirtualHostUncached().isPresent(), is(true));
                 });
     }
 
     @Test
-    public void torBeansCreatedInWebContextWithAutoPublishDisabled() {
+    void torBeansCreatedInWebContextWithAutoPublishDisabled() {
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
-                .withPropertyValues("org.tbk.tor.auto-publish-enabled=false")
-                .withPropertyValues("server.port=13337")
-                .withBean(ServerProperties.class, () -> {
-                    // fake a running webserver
-                    ServerProperties serverProperties = new ServerProperties();
-                    serverProperties.setPort(13337);
-                    return serverProperties;
-                })
+                .withPropertyValues(workingDirectory("web-auto-publish-disabled"), "org.tbk.tor.auto-publish-enabled=false", "server.port=13337")
+                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
                 .run(context -> {
                     autoPublishEnabledAndWebAppBeanNames.forEach(name -> {
                         boolean beanWithNameIsAvailable = context.containsBean(name);
                         assertThat(name + " is NOT available as bean", beanWithNameIsAvailable, is(false));
                     });
 
-                    autoPublishDisabledOrNonWebAppBeanNames.forEach(name -> {
-                        boolean beanWithNameIsAvailable = context.containsBean(name);
-                        assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
-                    });
-
                     beanNames.forEach(name -> {
                         boolean beanWithNameIsAvailable = context.containsBean(name);
                         assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
                     });
+
+                    Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
+                    assertThat(hiddenServiceBeans.values(), is(empty()));
+                });
+    }
+
+    @Test
+    void externalTorClientCreatedInExternalMode() {
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues(
+                        "org.tbk.tor.mode=external",
+                        "org.tbk.tor.external.socks-host=127.0.0.1",
+                        "org.tbk.tor.external.socks-port=9150"
+                )
+                .run(context -> {
+                    beanNames.forEach(name -> {
+                        boolean beanWithNameIsAvailable = context.containsBean(name);
+                        assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
+                    });
+
+                    TorClient torClient = context.getBean(TorClient.class);
+                    assertThat(torClient, is(instanceOf(ExternalTorClient.class)));
+                    assertThat(torClient.getSocksAddress(), is(new InetSocketAddress("127.0.0.1", 9150)));
+                });
+    }
+
+    @Test
+    void applicationIsNotPublishedInExternalMode() {
+        this.webContextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues("org.tbk.tor.mode=external", "server.port=13337")
+                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
 
                     Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
                     assertThat(hiddenServiceBeans.values(), is(empty()));

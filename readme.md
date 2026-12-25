@@ -14,7 +14,7 @@ tor-spring-boot-starter
 
 A module containing a spring boot starter for an embedded [Tor daemon](https://www.torproject.org/).
 The starter will automatically expose your application as hidden service!
-Easily create hidden service sockets programmatically within your Spring Boot application.
+Alternatively, connect to a Tor instance that is managed outside your application (e.g. a sidecar container).
 
 A common configuration can look like this:
 ```yaml
@@ -23,6 +23,16 @@ org.tbk.tor:
   auto-publish-enabled: true # auto publish the web port as hidden service - default is `true`
   working-directory: 'my-tor-directory' # the working directory for tor - default is `tor-working-dir`
   startup-timeout: 30s # max startup duration for tor to successfully start - default is `60s`
+  mode: embedded # `embedded` runs tor as child process, `external` connects to a running tor - default is `embedded`
+```
+
+To use a Tor instance that is managed outside your application (no hidden service is published in this mode):
+```yaml
+org.tbk.tor:
+  mode: external
+  external:
+    socks-host: 127.0.0.1 # host of tor's SOCKS proxy - default is `127.0.0.1`
+    socks-port: 9050 # port of tor's SOCKS proxy - default is `9050`
 ```
 
 ## Table of Contents
@@ -139,7 +149,7 @@ Before you start, please read the [contributing guidelines](contributing.md).
 - Spring Boot (GitHub): https://github.com/spring-projects/spring-boot
 ---
 - Tor: https://www.torproject.org/
-- netlayer (GitHub): https://github.com/bisq-network/netlayer
+- kmp-tor (GitHub): https://github.com/05nelsonm/kmp-tor
 
 ## License
 

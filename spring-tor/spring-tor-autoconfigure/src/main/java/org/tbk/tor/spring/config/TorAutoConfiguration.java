@@ -1,32 +1,24 @@
 package org.tbk.tor.spring.config;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import lombok.extern.slf4j.Slf4j;
-import org.berndpruenster.netlayer.tor.NativeTor;
-import org.berndpruenster.netlayer.tor.Tor;
-import org.berndpruenster.netlayer.tor.Torrc;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.tbk.tor.NativeTorFactory;
-import org.tbk.tor.NetlayerTorClient;
+import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
-import org.tbk.tor.TorFactory;
-import org.tbk.tor.hs.DefaultTorHiddenServiceSocketFactory;
+import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
-import org.tbk.tor.hs.TorHiddenServiceSocketFactory;
+import org.tbk.tor.spring.config.TorAutoConfigProperties.ExternalProperties;
 
 import java.io.File;
-import java.io.IOException;
-import java.util.LinkedHashMap;
-import java.util.List;
+import java.net.InetSocketAddress;
 
 import static java.util.Objects.requireNonNull;
 
-@Slf4j
 @AutoConfiguration
 @EnableConfigurationProperties(TorAutoConfigProperties.class)
 @ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
@@ -38,62 +30,30 @@ public class TorAutoConfiguration {
         this.properties = requireNonNull(properties);
     }
 
-    @Bean
-    @ConditionalOnBean(HiddenServiceDefinition.class)
-    @ConditionalOnMissingBean
-    public Torrc torrcWithHiddenServiceDefinitions(List<HiddenServiceDefinition> hiddenServices) throws IOException {
-        LinkedHashMap<String, String> torrcEntries = new LinkedHashMap<>();
-
-        // torrc entries are stored in a map, hence only the last hidden service definition takes effect.
-        // multiple hidden services are not supported till netlayer supports it (see netlayer#13).
-        hiddenServices.forEach(it -> {
-            String hiddenServicePort = String.format("%d %s:%d", it.getVirtualPort(), it.getHost(), it.getPort());
-
-            torrcEntries.put("HiddenServiceDir", it.getDirectory().getAbsolutePath());
-            torrcEntries.put("HiddenServicePort", hiddenServicePort);
-        });
-
-        return new Torrc(torrcEntries);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public Torrc torrc() throws IOException {
-        return new Torrc(new LinkedHashMap<>());
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(Tor.class)
+    /**
+     * Starts Tor as a child process. All {@link HiddenServiceDefinition} beans are published as onion services.
+     */
+    @Bean(name = "torClient", destroyMethod = "close")
+    @ConditionalOnMissingBean(TorClient.class)
+    @ConditionalOnProperty(value = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
+    @ConditionalOnClass(name = "org.tbk.tor.embedded.EmbeddedTorClient")
     @SuppressFBWarnings("PATH_TRAVERSAL_IN")
-    public TorFactory<NativeTor> nativeTorFactory(Torrc torrc) {
-        File workingDirectory = new File(properties.getWorkingDirectory());
-        return new NativeTorFactory(workingDirectory, torrc);
+    public TorClient embeddedTorClient(ObjectProvider<HiddenServiceDefinition> hiddenServices) {
+        return EmbeddedTorClient.start(
+                new File(properties.getWorkingDirectory()),
+                hiddenServices.orderedStream().toList(),
+                properties.getStartupTimeout()
+        );
     }
 
-    @Bean(destroyMethod = "shutdown")
-    @ConditionalOnMissingBean(Tor.class)
-    public NativeTor nativeTor(TorFactory<NativeTor> nativeTorFactory) {
-        NativeTor tor = nativeTorFactory.create()
-                .blockOptional(properties.getStartupTimeout())
-                .orElseThrow(() -> new IllegalStateException("Could not start tor"));
-
-        if (Tor.getDefault() == null) {
-            // set default instance, so it can be omitted whenever creating Tor (Server)Sockets
-            Tor.setDefault(tor);
-        }
-
-        return tor;
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public TorClient torClient(Tor tor) {
-        return new NetlayerTorClient(tor);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public TorHiddenServiceSocketFactory torHiddenServiceSocketFactory(Tor tor) {
-        return new DefaultTorHiddenServiceSocketFactory(tor);
+    /**
+     * Connects to a Tor instance that is managed outside the application.
+     */
+    @Bean(name = "torClient")
+    @ConditionalOnMissingBean(TorClient.class)
+    @ConditionalOnProperty(value = "org.tbk.tor.mode", havingValue = "external")
+    public TorClient externalTorClient() {
+        ExternalProperties external = properties.getExternal();
+        return new ExternalTorClient(new InetSocketAddress(external.getSocksHost(), external.getSocksPort()));
     }
 }

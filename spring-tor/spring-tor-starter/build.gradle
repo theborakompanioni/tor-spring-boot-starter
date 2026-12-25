@@ -6,6 +6,7 @@ description = 'tor spring starter package'
 
 dependencies {
     api project(':spring-tor:spring-tor-core')
+    api project(':spring-tor:spring-tor-embedded')
     api project(':spring-tor:spring-tor-hidden-service')
     api project(':spring-tor:spring-tor-http')
     api project(':spring-tor:spring-tor-autoconfigure')

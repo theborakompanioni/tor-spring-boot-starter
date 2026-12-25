@@ -32,13 +32,30 @@ public class TorAutoConfigProperties implements Validator {
 
     private static final HealthCheckProperties DEFAULT_HEALTH_CHECK = new HealthCheckProperties(null, null);
 
+    private static final Mode DEFAULT_MODE = Mode.EMBEDDED;
+
+    private static final ExternalProperties DEFAULT_EXTERNAL = new ExternalProperties(null, null);
+
+    /**
+     * How Tor is provided to the application.
+     */
+    public enum Mode {
+        /**
+         * Tor runs as a child process of the application.
+         */
+        EMBEDDED,
+        /**
+         * Tor is managed outside the application (e.g. a system service or a sidecar container).
+         */
+        EXTERNAL
+    }
+
     private boolean enabled;
 
     private String workingDirectory;
 
     private Boolean autoPublishEnabled = DEFAULT_AUTO_PUBLISH_ENABLED;
 
-    // currently only one service possible and therefore one virtual port is supported by embedded tor : /
     private Integer virtualPort;
 
     @DurationUnit(ChronoUnit.SECONDS)
@@ -47,6 +64,10 @@ public class TorAutoConfigProperties implements Validator {
     private OnionLocationHeaderProperties onionLocationHeader;
 
     private HealthCheckProperties health;
+
+    private Mode mode;
+
+    private ExternalProperties external;
 
     public String getWorkingDirectory() {
         return requireNonNullElse(workingDirectory, DEFAULT_WORKING_DIRECTORY);
@@ -72,6 +93,14 @@ public class TorAutoConfigProperties implements Validator {
         return requireNonNullElse(health, DEFAULT_HEALTH_CHECK);
     }
 
+    public Mode getMode() {
+        return requireNonNullElse(mode, DEFAULT_MODE);
+    }
+
+    public ExternalProperties getExternal() {
+        return requireNonNullElse(external, DEFAULT_EXTERNAL);
+    }
+
     @Override
     public boolean supports(Class<?> clazz) {
         return clazz == TorAutoConfigProperties.class;
@@ -83,6 +112,37 @@ public class TorAutoConfigProperties implements Validator {
 
         rejectIfBlankOrContainsWhitespaces(errors, "workingDirectory", properties.getWorkingDirectory());
         rejectIfNotGreaterThanZero(errors, "virtualPort", properties.getVirtualPort());
+
+        if (properties.getMode() == Mode.EXTERNAL) {
+            errors.pushNestedPath("external");
+            ExternalProperties external = properties.getExternal();
+            rejectIfBlankOrContainsWhitespaces(errors, "socksHost", external.getSocksHost());
+            rejectIfNotGreaterThanZero(errors, "socksPort", external.getSocksPort());
+            errors.popNestedPath();
+        }
+    }
+
+    /**
+     * Connection to a Tor instance that is managed outside the application.
+     * Only used in mode {@link Mode#EXTERNAL}.
+     */
+    @Getter
+    @AllArgsConstructor(onConstructor = @__(@ConstructorBinding))
+    public static class ExternalProperties {
+        private static final String DEFAULT_SOCKS_HOST = "127.0.0.1";
+        private static final int DEFAULT_SOCKS_PORT = 9050;
+
+        private String socksHost;
+
+        private Integer socksPort;
+
+        public String getSocksHost() {
+            return requireNonNullElse(socksHost, DEFAULT_SOCKS_HOST);
+        }
+
+        public int getSocksPort() {
+            return requireNonNullElse(socksPort, DEFAULT_SOCKS_PORT);
+        }
     }
 
     @Getter
@@ -127,7 +187,6 @@ public class TorAutoConfigProperties implements Validator {
 
         private String directory;
         private Integer virtualPort;
-        // private List<Integer> virtualPorts; <-- multiple values not yet supported by netlayer
         private String host;
         private int port;
 
@@ -150,41 +209,6 @@ public class TorAutoConfigProperties implements Validator {
 
             rejectIfBlankOrContainsWhitespaces(errors, "directory", properties.getDirectory());
             rejectIfBlankOrContainsWhitespaces(errors, "host", properties.getHost());
-            rejectIfNotGreaterThanZero(errors, "port", properties.getPort());
-            rejectIfNotGreaterThanZero(errors, "virtualPort", properties.getVirtualPort());
-        }
-    }
-
-    // TODO: currently unused till netlayer can include multiple socket definitions
-    // see https://github.com/bisq-network/netlayer/pull/13 for more information
-    @Getter
-    @AllArgsConstructor(onConstructor = @__(@ConstructorBinding))
-    public static class HiddenServiceSocketProperties implements Validator {
-        private String directory;
-        private int port;
-        private Integer virtualPort; // the "port" of the onion address
-
-        @DurationUnit(ChronoUnit.SECONDS)
-        private Duration startupTimeout;
-
-        public int getVirtualPort() {
-            return requireNonNullElse(virtualPort, port);
-        }
-
-        public Duration getStartupTimeout() {
-            return requireNonNullElse(startupTimeout, DEFAULT_START_TIMEOUT);
-        }
-
-        @Override
-        public boolean supports(Class<?> clazz) {
-            return clazz == HiddenServiceSocketProperties.class;
-        }
-
-        @Override
-        public void validate(Object target, Errors errors) {
-            HiddenServiceSocketProperties properties = (HiddenServiceSocketProperties) target;
-
-            rejectIfBlankOrContainsWhitespaces(errors, "directory", properties.getDirectory());
             rejectIfNotGreaterThanZero(errors, "port", properties.getPort());
             rejectIfNotGreaterThanZero(errors, "virtualPort", properties.getVirtualPort());
         }

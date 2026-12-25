@@ -2,7 +2,6 @@ package org.tbk.tor.spring.config;
 
 import com.google.common.collect.ImmutableMap;
 import org.apache.http.impl.client.CloseableHttpClient;
-import org.berndpruenster.netlayer.tor.HiddenServiceSocket;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.actuate.autoconfigure.info.ConditionalOnEnabledInfoContributor;
 import org.springframework.boot.actuate.info.InfoContributor;
@@ -17,7 +16,6 @@ import org.springframework.context.annotation.Configuration;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.spring.actuate.health.HiddenServiceHealthIndicator;
-import org.tbk.tor.spring.actuate.health.HiddenServiceSocketHealthIndicator;
 
 import java.net.InetSocketAddress;
 import java.util.List;
@@ -56,26 +54,6 @@ public class TorHealthContributorAutoConfiguration {
                 return new PingHealthIndicator();
             }
             return createContributor(hiddenServices);
-        }
-    }
-
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnEnabledHealthIndicator("hiddenServiceSocket")
-    @ConditionalOnBean(HiddenServiceSocket.class)
-    public class TorHiddenServiceSocketHealthContributorAutoConfiguration extends
-            CompositeHealthContributorConfiguration<HiddenServiceSocketHealthIndicator, HiddenServiceSocket> {
-
-        public TorHiddenServiceSocketHealthContributorAutoConfiguration() {
-            super(HiddenServiceSocketHealthIndicator::new);
-        }
-
-        @Bean
-        @ConditionalOnMissingBean(name = {"hiddenServiceSocketHealthIndicator", "hiddenServiceSocketHealthContributor"})
-        public HealthContributor hiddenServiceSocketHealthContributor(Map<String, HiddenServiceSocket> hiddenServiceSockets) {
-            if (hiddenServiceSockets.isEmpty()) {
-                return new PingHealthIndicator();
-            }
-            return createContributor(hiddenServiceSockets);
         }
     }
 

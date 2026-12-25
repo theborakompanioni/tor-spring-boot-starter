@@ -3,9 +3,3 @@ plugins {
 }
 
 description = 'tor core package'
-
-dependencies {
-    api "io.projectreactor:reactor-core"
-
-    api libs.bundles.netlayer
-}

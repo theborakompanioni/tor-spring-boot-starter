@@ -6,13 +6,11 @@ import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.BasicResponseHandler;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
-import org.berndpruenster.netlayer.tor.NativeTor;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.tbk.tor.NativeTorFactory;
-import org.tbk.tor.NetlayerTorClient;
+import org.tbk.tor.embedded.EmbeddedTorClient;
 
 import java.io.File;
 import java.io.IOException;
@@ -36,17 +34,14 @@ class TorHttpClientTest {
 
     private CloseableHttpClient sut;
 
-    private NativeTor nativeTor;
+    private EmbeddedTorClient torClient;
 
     @BeforeEach
     void setUp() {
         File workingDirectory = new File("build/tmp/tor-working-dir");
-        NativeTorFactory torFactory = new NativeTorFactory(workingDirectory);
+        this.torClient = EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(60));
 
-        this.nativeTor = torFactory.create().blockOptional(Duration.ofSeconds(30))
-                .orElseThrow(() -> new IllegalStateException("Could not start tor"));
-
-        HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClientBuilder.tor(new NetlayerTorClient(this.nativeTor));
+        HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClientBuilder.tor(this.torClient);
 
         this.sut = torHttpClientBuilder.build();
     }
@@ -59,7 +54,7 @@ class TorHttpClientTest {
             log.warn("Error while closing http client in teardown phase", e);
         }
 
-        this.nativeTor.shutdown();
+        this.torClient.close();
     }
 
     @Test

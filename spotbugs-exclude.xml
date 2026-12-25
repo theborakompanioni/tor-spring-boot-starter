@@ -83,15 +83,6 @@
     </Match>
 
     <Match>
-        <Or>
-            <!-- it's okay to store Tor objects as field -->
-            <Field name="tor" type="org.berndpruenster.netlayer.tor.Tor" />
-            <Field name="socket" type="org.berndpruenster.netlayer.tor.HiddenServiceSocket" />
-        </Or>
-        <Bug pattern="EI_EXPOSE_REP2"/>
-    </Match>
-
-    <Match>
         <!-- prevents false positives in constructors of domain classes extending org.springframework.data.domain.AbstractAggregateRoot -->
         <Method name="&lt;init&gt;"/>
         <Bug pattern="RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"/>

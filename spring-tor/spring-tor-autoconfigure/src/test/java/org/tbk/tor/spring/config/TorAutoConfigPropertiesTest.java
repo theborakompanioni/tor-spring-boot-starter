@@ -11,7 +11,7 @@ import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.HiddenServiceProperties;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.HiddenServiceSocketProperties;
+import org.tbk.tor.spring.config.TorAutoConfigProperties.Mode;
 
 import java.time.Duration;
 import java.util.List;
@@ -56,7 +56,47 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.getOnionLocationHeader().isAllowOnLocalhostHttp(), is(false));
             assertThat(properties.getHealth().getTimeout(), is(Duration.ofSeconds(30)));
             assertThat(properties.getHealth().getPath().isPresent(), is(false));
+            assertThat(properties.getMode(), is(Mode.EMBEDDED));
+            assertThat(properties.getExternal().getSocksHost(), is("127.0.0.1"));
+            assertThat(properties.getExternal().getSocksPort(), is(9050));
         });
+    }
+
+    @Test
+    void itShouldBindExternalMode() {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.mode=external",
+                "org.tbk.tor.external.socks-host=tor",
+                "org.tbk.tor.external.socks-port=9150"
+        ).run(context -> {
+            assertThat(context.getStartupFailure(), is(nullValue()));
+
+            TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
+            assertThat(properties.getMode(), is(Mode.EXTERNAL));
+            assertThat(properties.getExternal().getSocksHost(), is("tor"));
+            assertThat(properties.getExternal().getSocksPort(), is(9150));
+        });
+    }
+
+    @Test
+    void itShouldRejectInvalidExternalSettingsInExternalMode() {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.mode=external",
+                "org.tbk.tor.external.socks-host= ",
+                "org.tbk.tor.external.socks-port=0"
+        ).run(context -> {
+            assertThat(context.getStartupFailure(), is(notNullValue()));
+            String messages = causalChainMessages(context.getStartupFailure());
+            assertThat(messages, containsString("'socksHost' must not be empty"));
+            assertThat(messages, containsString("'socksPort' must be greater than zero"));
+        });
+    }
+
+    @Test
+    void itShouldIgnoreExternalSettingsInEmbeddedMode() {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.external.socks-port=0"
+        ).run(context -> assertThat(context.getStartupFailure(), is(nullValue())));
     }
 
     @Test
@@ -167,27 +207,5 @@ class TorAutoConfigPropertiesTest {
 
         assertThat(errors.getFieldErrorCount(), is(1));
         assertThat(errors.getFieldError("host").getCode(), is("host.unsupported"));
-    }
-
-    @Test
-    void hiddenServiceSocketPropertiesValid() {
-        HiddenServiceSocketProperties properties = new HiddenServiceSocketProperties("hs-dir", 8080, null, null);
-
-        Errors errors = validate(properties, properties);
-
-        assertThat(errors.getAllErrors(), is(empty()));
-        assertThat("virtual port defaults to port", properties.getVirtualPort(), is(8080));
-        assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(60)));
-    }
-
-    @Test
-    void hiddenServiceSocketPropertiesInvalid() {
-        HiddenServiceSocketProperties properties = new HiddenServiceSocketProperties("hs dir", 0, -1, null);
-
-        Errors errors = validate(properties, properties);
-
-        assertThat(errors.getFieldError("directory").getCode(), is("directory.unsupported"));
-        assertThat(errors.getFieldError("port").getCode(), is("port.invalid"));
-        assertThat(errors.getFieldError("virtualPort").getCode(), is("virtualPort.invalid"));
     }
 }

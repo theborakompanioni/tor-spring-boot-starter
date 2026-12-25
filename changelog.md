@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Note:** if you relied on the millisecond interpretation, specify the unit explicitly (e.g. `500ms`).
 
 ### Changed
+- **breaking:** replace [netlayer](https://github.com/bisq-network/netlayer), which is archived, with
+  [kmp-tor](https://github.com/05nelsonm/kmp-tor) for the embedded Tor (`mode: embedded`, the default).
+  Tor binaries are now resolved from Maven Central, the JitPack repository is no longer needed.
+  Hidden service keys in the working directory are reused, so onion addresses stay the same.
+  - all `HiddenServiceDefinition` beans are published (netlayer only published the last one)
+  - in embedded mode, hidden services must target the loopback (or wildcard) address
+  - the `torClient` bean replaces the beans `nativeTor`, `nativeTorFactory`, `torrc` and `torrcWithHiddenServiceDefinitions`
+- add property `org.tbk.tor.mode` (`embedded` or `external`) and `org.tbk.tor.external.socks-host`/`socks-port`
+  to use a Tor instance managed outside the application (the application is not published as hidden service in this mode)
 - **breaking:** add `org.tbk.tor.TorClient`, an abstraction of the Tor instance the application routes traffic through.
   `SimpleTorHttpClientBuilder.tor(..)` and `SimpleTorHttpClient5Builder.tor(..)` now take a `TorClient` instead of a
   netlayer `Tor` (and no longer throw `TorCtlException`). A `TorClient` bean named `torClient` is auto-configured.
@@ -28,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - remove `TorHiddenServiceAutoConfiguration.ManagementApplicationHiddenServicePublishAutoConfiguration`,
   which was non-functional and only active with a dedicated "disabled" profile
+- **breaking:** remove netlayer based types: `NativeTorFactory`, `TorFactory`, `TorHiddenServiceSocketFactory`,
+  `DefaultTorHiddenServiceSocketFactory`, `HiddenServiceSocketPublishService`, `HiddenServiceSocketHealthIndicator`
+  (health indicator `hiddenServiceSocket`) and `TorAutoConfigProperties.HiddenServiceSocketProperties`.
+  Creating hidden service sockets programmatically is no longer supported.
+- remove dependency on `reactor-core` from modules `spring-tor-core` and `spring-tor-hidden-service`
 
 ## [0.12.0] - 2026-08-26
 ### Changed
