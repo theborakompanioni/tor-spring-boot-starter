@@ -39,7 +39,7 @@ class TorHttpClientTest {
     @BeforeEach
     void setUp() {
         File workingDirectory = new File("build/tmp/tor-working-dir");
-        this.torClient = EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(60));
+        this.torClient = EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(120));
 
         HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClientBuilder.tor(this.torClient);
 

@@ -40,6 +40,7 @@ public final class FakeSocks5Server implements Closeable {
     private volatile int selectedMethod = 2;
     private volatile int authStatus;
     private volatile int connectReply;
+    private volatile int connectReplyVersion = 5;
     private volatile int boundAddressType = 1;
 
     @SuppressFBWarnings(value = "UNENCRYPTED_SERVER_SOCKET", justification = "SOCKS is a plain text protocol")
@@ -81,7 +82,16 @@ public final class FakeSocks5Server implements Closeable {
     }
 
     /**
-     * Sets the address type of the bound address in successful replies (1: IPv4, 3: domain name, 4: IPv6).
+     * Sets the SOCKS version in replies to connect requests, 5 unless a broken proxy is simulated.
+     */
+    public FakeSocks5Server withConnectReplyVersion(int version) {
+        this.connectReplyVersion = version;
+        return this;
+    }
+
+    /**
+     * Sets the address type of the bound address in successful replies (1: IPv4, 3: domain name, 4: IPv6),
+     * other values are sent with an IPv4 sized address.
      */
     public FakeSocks5Server withBoundAddressType(int addressType) {
         this.boundAddressType = addressType;
@@ -108,11 +118,11 @@ public final class FakeSocks5Server implements Closeable {
     private void handle(Socket socket) {
         try (socket) {
             DataInputStream in = new DataInputStream(socket.getInputStream());
-            OutputStream out = socket.getOutputStream();
+            OutputStream output = socket.getOutputStream();
 
             in.readUnsignedByte(); // version
             in.readFully(new byte[in.readUnsignedByte()]); // offered methods
-            out.write(new byte[]{5, (byte) selectedMethod});
+            output.write(new byte[]{5, (byte) selectedMethod});
             if (selectedMethod == 0xff) {
                 return;
             }
@@ -123,7 +133,7 @@ public final class FakeSocks5Server implements Closeable {
                 in.readUnsignedByte(); // version of the subnegotiation
                 username = readString(in, in.readUnsignedByte());
                 password = readString(in, in.readUnsignedByte());
-                out.write(new byte[]{1, (byte) authStatus});
+                output.write(new byte[]{1, (byte) authStatus});
                 if (authStatus != 0) {
                     return;
                 }
@@ -141,12 +151,12 @@ public final class FakeSocks5Server implements Closeable {
             int port = in.readUnsignedShort();
             requests.add(new ConnectRequest(username, password, addressType, host, port));
 
-            out.write(connectReplyBytes());
+            output.write(connectReplyBytes());
             if (connectReply != 0) {
                 return;
             }
 
-            serveHttp(in, out, username == null ? "anonymous" : username);
+            serveHttp(in, output, username == null ? "anonymous" : username);
         } catch (IOException e) {
             // client went away
         }
@@ -154,7 +164,7 @@ public final class FakeSocks5Server implements Closeable {
 
     private byte[] connectReplyBytes() {
         ByteArrayOutputStream reply = new ByteArrayOutputStream();
-        reply.writeBytes(new byte[]{5, (byte) connectReply, 0, (byte) boundAddressType});
+        reply.writeBytes(new byte[]{(byte) connectReplyVersion, (byte) connectReply, 0, (byte) boundAddressType});
         switch (boundAddressType) {
             case 3 -> {
                 byte[] name = "localhost".getBytes(StandardCharsets.US_ASCII);
@@ -168,7 +178,7 @@ public final class FakeSocks5Server implements Closeable {
         return reply.toByteArray();
     }
 
-    private static void serveHttp(DataInputStream in, OutputStream out, String body) throws IOException {
+    private static void serveHttp(DataInputStream in, OutputStream output, String body) throws IOException {
         // read the request head
         int matched = 0;
         byte[] end = {'\r', '\n', '\r', '\n'};
@@ -185,9 +195,9 @@ public final class FakeSocks5Server implements Closeable {
                 + "Content-Type: text/plain; charset=utf-8\r\n"
                 + "Content-Length: " + content.length + "\r\n"
                 + "Connection: close\r\n\r\n";
-        out.write(head.getBytes(StandardCharsets.US_ASCII));
-        out.write(content);
-        out.flush();
+        output.write(head.getBytes(StandardCharsets.US_ASCII));
+        output.write(content);
+        output.flush();
     }
 
     private static byte[] readBytes(DataInputStream in, int length) throws IOException {

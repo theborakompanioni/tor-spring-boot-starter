@@ -55,8 +55,8 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
         server.createContext("/", exchange -> {
             byte[] response = body.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, response.length);
-            try (OutputStream out = exchange.getResponseBody()) {
-                out.write(response);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(response);
             }
         });
         server.start();

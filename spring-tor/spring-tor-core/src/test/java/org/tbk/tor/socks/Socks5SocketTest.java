@@ -37,9 +37,9 @@ class Socks5SocketTest {
     }
 
     private static String get(Socks5Socket socket, String host) throws IOException {
-        OutputStream out = socket.getOutputStream();
-        out.write(("GET / HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-        out.flush();
+        OutputStream output = socket.getOutputStream();
+        output.write(("GET / HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        output.flush();
 
         String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return response.substring(response.indexOf("\r\n\r\n") + 4);
@@ -143,6 +143,43 @@ class Socks5SocketTest {
     }
 
     @Test
+    void itShouldFailIfConnectReplyIsNotSocks5() {
+        server.withConnectReplyVersion(4);
+
+        Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass");
+        IOException e = assertThrows(IOException.class,
+                () -> socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS));
+
+        assertThat(e.getMessage(), containsString("Not a SOCKS5 proxy (version 4)"));
+        assertThat(socket.isClosed(), is(true));
+    }
+
+    @Test
+    void itShouldFailOnUnknownBoundAddressType() {
+        server.withBoundAddressType(9);
+
+        Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass");
+        IOException e = assertThrows(IOException.class,
+                () -> socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS));
+
+        assertThat(e.getMessage(), containsString("Unknown SOCKS address type 9"));
+        assertThat(socket.isClosed(), is(true));
+    }
+
+    @Test
+    void itShouldRejectHostnamesLongerThan255Bytes() {
+        String hostname = "a".repeat(256);
+
+        Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass");
+        IOException e = assertThrows(IOException.class,
+                () -> socket.connect(InetSocketAddress.createUnresolved(hostname, 80), TIMEOUT_MILLIS));
+
+        assertThat(e.getMessage(), containsString("Invalid hostname"));
+        assertThat(socket.isClosed(), is(true));
+        assertThat("nothing is sent to the target", server.getRequests(), is(empty()));
+    }
+
+    @Test
     @SuppressFBWarnings(value = "UNENCRYPTED_SERVER_SOCKET", justification = "local test server")
     void itShouldFailIfProxyIsNotSocks5() throws IOException {
         // a server that answers with garbage, e.g. an HTTP server
@@ -173,6 +210,18 @@ class Socks5SocketTest {
         assertThrows(IllegalArgumentException.class, () -> Socks5Socket.isolated(proxy, "x".repeat(256)));
         assertThrows(NullPointerException.class, () -> Socks5Socket.isolated(proxy, null));
         assertThrows(NullPointerException.class, () -> Socks5Socket.isolated(null, "key"));
+    }
+
+    @Test
+    void itShouldValidateIsolationKeysByUtf8Length() {
+        String maxLength = "ä".repeat(127) + "a"; // 255 bytes in UTF-8
+        String tooLong = "ä".repeat(128); // 256 bytes in UTF-8, although only 128 characters
+
+        assertThat(Socks5Socket.requireValidIsolationKey("a"), is("a"));
+        assertThat(Socks5Socket.requireValidIsolationKey(maxLength), is(maxLength));
+        assertThrows(IllegalArgumentException.class, () -> Socks5Socket.requireValidIsolationKey(tooLong));
+        assertThrows(IllegalArgumentException.class, () -> Socks5Socket.requireValidIsolationKey(""));
+        assertThrows(NullPointerException.class, () -> Socks5Socket.requireValidIsolationKey(null));
     }
 
     @Test

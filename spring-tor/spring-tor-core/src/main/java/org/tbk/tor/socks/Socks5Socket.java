@@ -109,9 +109,9 @@ public final class Socks5Socket extends Socket {
             setSoTimeout(timeout);
 
             DataInputStream in = new DataInputStream(getInputStream());
-            OutputStream out = getOutputStream();
-            authenticate(in, out);
-            requestConnect(in, out, target);
+            OutputStream output = getOutputStream();
+            authenticate(in, output);
+            requestConnect(in, output, target);
         } catch (IOException e) {
             close();
             throw e;
@@ -122,9 +122,9 @@ public final class Socks5Socket extends Socket {
         }
     }
 
-    private void authenticate(DataInputStream in, OutputStream out) throws IOException {
-        out.write(new byte[]{SOCKS_VERSION, 1, METHOD_USERNAME_PASSWORD});
-        out.flush();
+    private void authenticate(DataInputStream in, OutputStream output) throws IOException {
+        output.write(new byte[]{SOCKS_VERSION, 1, METHOD_USERNAME_PASSWORD});
+        output.flush();
 
         int version = in.readUnsignedByte();
         int method = in.readUnsignedByte();
@@ -143,8 +143,8 @@ public final class Socks5Socket extends Socket {
         request.writeBytes(username);
         request.write(password.length);
         request.writeBytes(password);
-        out.write(request.toByteArray());
-        out.flush();
+        output.write(request.toByteArray());
+        output.flush();
 
         in.readUnsignedByte(); // version of the subnegotiation
         int status = in.readUnsignedByte();
@@ -153,7 +153,7 @@ public final class Socks5Socket extends Socket {
         }
     }
 
-    private static void requestConnect(DataInputStream in, OutputStream out, InetSocketAddress target) throws IOException {
+    private static void requestConnect(DataInputStream in, OutputStream output, InetSocketAddress target) throws IOException {
         ByteArrayOutputStream request = new ByteArrayOutputStream();
         request.writeBytes(new byte[]{SOCKS_VERSION, CMD_CONNECT, 0});
         if (target.isUnresolved()) {
@@ -171,8 +171,8 @@ public final class Socks5Socket extends Socket {
         }
         request.write((target.getPort() >> 8) & 0xff);
         request.write(target.getPort() & 0xff);
-        out.write(request.toByteArray());
-        out.flush();
+        output.write(request.toByteArray());
+        output.flush();
 
         int version = in.readUnsignedByte();
         int reply = in.readUnsignedByte();
