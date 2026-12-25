@@ -5,29 +5,42 @@ import io.matthewnelson.kmp.tor.resource.exec.tor.ResourceLoaderTorExec;
 import io.matthewnelson.kmp.tor.runtime.Action;
 import io.matthewnelson.kmp.tor.runtime.RuntimeEvent;
 import io.matthewnelson.kmp.tor.runtime.TorRuntime;
+import io.matthewnelson.kmp.tor.runtime.core.EnqueuedJob;
+import io.matthewnelson.kmp.tor.runtime.core.OnEvent;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorOption;
 import io.matthewnelson.kmp.tor.runtime.core.config.builder.BuilderScopePort;
 import io.matthewnelson.kmp.tor.runtime.core.ctrl.TorCmd;
 import io.matthewnelson.kmp.tor.runtime.core.net.IPSocketAddress;
 import io.matthewnelson.kmp.tor.runtime.core.net.Port;
-import io.matthewnelson.kmp.tor.runtime.core.util.TorCmdUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.Closeable;
 import java.io.File;
-import java.io.InterruptedIOException;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Objects.requireNonNull;
 
@@ -36,11 +49,11 @@ import static java.util.Objects.requireNonNull;
  * <a href="https://github.com/05nelsonm/kmp-tor">kmp-tor</a>.
  *
  * <p>The Tor executable is provided by kmp-tor's resource artifacts and extracted into the working directory.
- * Onion services are configured when Tor starts and point at a port on the loopback interface.
+ * Onion services are configured when Tor starts and forward traffic to a port on {@code 127.0.0.1}.
  *
  * <p>kmp-tor keeps a single Tor runtime per working directory for the lifetime of the JVM, and its configuration
  * is fixed when it is first created. Hence, a working directory can only be used by one running client at a time,
- * and only ever with the same onion services.
+ * also across processes, and only ever with the same onion services within a JVM.
  */
 @Slf4j
 public final class EmbeddedTorClient implements TorClient, Closeable {
@@ -49,15 +62,28 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private static final Duration READY_POLL_INTERVAL = Duration.ofMillis(100);
 
+    /**
+     * How long Tor may take to connect to its first relay before it is restarted. Tor sometimes keeps waiting for
+     * relays that do not answer; after a restart, it usually connects to other relays within seconds.
+     */
+    static final Duration RELAY_CONNECT_TIMEOUT = Duration.ofSeconds(30);
+
+    // tor's bootstrap progress once it has connected to a relay (phase "conn_done")
+    private static final int BOOTSTRAP_CONNECTED_TO_RELAY = 10;
+
+    private static final String LOCK_FILE_NAME = ".tor-client.lock";
+
     // guarded by "EmbeddedTorClient.class"
     private static final Map<File, List<String>> CONFIGURATION_BY_WORKING_DIRECTORY = new HashMap<>();
 
-    // guarded by "EmbeddedTorClient.class"
-    private static final Set<File> RUNNING_WORKING_DIRECTORIES = new HashSet<>();
+    // the lock file of each working directory in use; guarded by "EmbeddedTorClient.class"
+    private static final Map<File, FileChannel> RUNNING_WORKING_DIRECTORIES = new HashMap<>();
 
     private final File workingDirectory;
 
     private final TorRuntime runtime;
+
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     private EmbeddedTorClient(File workingDirectory, TorRuntime runtime) {
         this.workingDirectory = requireNonNull(workingDirectory);
@@ -67,13 +93,17 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     /**
      * Starts Tor and waits until it has bootstrapped and is ready to route traffic.
      *
+     * <p>If Tor cannot connect to any relay within {@link #RELAY_CONNECT_TIMEOUT}, it is restarted to try other
+     * relays, as long as the startup timeout allows.
+     *
      * @param workingDirectory directory for Tor's executable, data and cache
-     * @param hiddenServices   onion services to publish; they must target a loopback (or wildcard) address
+     * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
      * @param startupTimeout   how long to wait for Tor to become ready
      * @return a running client; close it to stop Tor
-     * @throws IllegalArgumentException if a hidden service targets a non-loopback address
-     * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, or if the
-     *                                  working directory is in use or was used with other onion services before
+     * @throws IllegalArgumentException if a hidden service targets another address
+     * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, if the calling
+     *                                  thread is interrupted (its interrupt status is preserved), or if the working
+     *                                  directory is in use or was used with other onion services before
      */
     public static EmbeddedTorClient start(File workingDirectory,
                                           List<HiddenServiceDefinition> hiddenServices,
@@ -87,54 +117,31 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         EmbeddedTorClient client = null;
         try {
             client = new EmbeddedTorClient(directory, createRuntime(directory, hiddenServices));
-            Action.startDaemonSync(client.runtime);
-            client.awaitReady(startupTimeout);
+            client.bootstrap(startupTimeout);
             return client;
+        } catch (InterruptedException e) {
+            stopOrRelease(client, directory);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while starting Tor", e);
         } catch (Throwable e) {
-            throw abort(client, directory, e);
+            stopOrRelease(client, directory);
+            throw e instanceof IllegalStateException illegalState ? illegalState : new IllegalStateException("Could not start Tor", e);
         }
     }
 
-    /**
-     * Stops tor (if started) and releases the working directory after a failed start.
-     *
-     * @return the exception to throw
-     */
-    private static IllegalStateException abort(EmbeddedTorClient clientOrNull, File workingDirectory, Throwable cause) {
-        // kmp-tor might have consumed the interrupt flag already, hence the causal chain is inspected as well
-        boolean interrupted = Thread.interrupted() || isInterruption(cause);
-        try {
-            if (clientOrNull != null) {
-                clientOrNull.close();
-            } else {
-                release(workingDirectory);
-            }
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
+    private static void stopOrRelease(EmbeddedTorClient clientOrNull, File workingDirectory) {
+        if (clientOrNull != null) {
+            clientOrNull.close();
+        } else {
+            release(workingDirectory);
         }
-
-        if (interrupted) {
-            return new IllegalStateException("Interrupted while starting Tor", cause);
-        }
-        if (cause instanceof IllegalStateException e) {
-            return e;
-        }
-        return new IllegalStateException("Could not start Tor", cause);
-    }
-
-    private static boolean isInterruption(Throwable e) {
-        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
-                return true;
-            }
-        }
-        return false;
     }
 
     @Override
     public InetSocketAddress getSocksAddress() {
+        if (closed.get()) {
+            throw new IllegalStateException("Tor SOCKS proxy is not available: the client has been closed");
+        }
         IPSocketAddress socks = runtime.listeners().socks.stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Tor SOCKS proxy is not available"));
@@ -157,53 +164,158 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * see {@link org.tbk.tor.socks.Socks5Socket#isolated(InetSocketAddress, String)}: it does not affect other
      * connections of the application and is not rate-limited.
      *
-     * @throws IllegalStateException if Tor is not running or the signal could not be sent
+     * @throws IllegalStateException if the client has been closed, the signal could not be sent, or the calling
+     *                               thread is interrupted (its interrupt status is preserved)
      */
     public void newIdentity() {
+        if (closed.get()) {
+            throw new IllegalStateException("Could not request a new identity from Tor: the client has been closed");
+        }
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        EnqueuedJob job = runtime.enqueue(TorCmd.Signal.NewNym.INSTANCE, done::completeExceptionally, reply -> done.complete(null));
         try {
-            TorCmdUtil.executeSync(runtime, TorCmd.Signal.NewNym.INSTANCE);
-        } catch (Throwable e) {
-            if (isInterruption(e)) {
-                Thread.currentThread().interrupt();
-            }
-            throw new IllegalStateException("Could not request a new identity from Tor", e);
+            done.get();
+        } catch (InterruptedException e) {
+            job.cancel(new CancellationException("Interrupted"));
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while requesting a new identity from Tor", e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("Could not request a new identity from Tor", e.getCause());
         }
     }
 
     /**
-     * Stops Tor. Does nothing if it is not running. Preserves the interrupt status of the calling thread.
+     * Stops Tor. Does nothing if the client has been closed before. Waits for Tor to stop even if the calling thread
+     * is interrupted, and preserves its interrupt status.
      */
     @Override
     public void close() {
-        // an interrupt would abort stopping tor and leave it running: stop it and restore the flag afterwards
-        boolean interrupted = Thread.interrupted();
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         try {
-            Action.stopDaemonSync(runtime);
-        } catch (Throwable e) {
-            log.warn("Error while stopping Tor", e);
+            // join() is not interruptible: an interrupt must not leave tor running. It preserves the interrupt status.
+            enqueue(Action.StopDaemon).join();
+        } catch (CompletionException | CancellationException e) {
+            log.warn("Error while stopping Tor", e.getCause() != null ? e.getCause() : e);
         } finally {
             release(workingDirectory);
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
         }
     }
 
-    private void awaitReady(Duration timeout) throws InterruptedException {
+    private void bootstrap(Duration timeout) throws InterruptedException {
         long deadline = System.nanoTime() + timeout.toNanos();
-        while (!runtime.isReady()) {
-            if (System.nanoTime() - deadline > 0) {
-                throw new IllegalStateException("Tor did not become ready within " + timeout);
-            }
-            Thread.sleep(READY_POLL_INTERVAL.toMillis());
+        try {
+            execute(Action.StartDaemon, deadline);
+            awaitReady(new Bootstrap() {
+                @Override
+                public boolean isReady() {
+                    return runtime.isReady();
+                }
+
+                @Override
+                public int progress() {
+                    return runtime.state().daemon.bootstrap;
+                }
+
+                @Override
+                public void restart(long restartDeadline) throws InterruptedException, TimeoutException {
+                    execute(Action.RestartDaemon, restartDeadline);
+                }
+            }, deadline, Clock.SYSTEM);
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap), e);
         }
+    }
+
+    private void execute(Action action, long deadline) throws InterruptedException, TimeoutException {
+        try {
+            enqueue(action).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (ExecutionException e) {
+            String verb = action == Action.RestartDaemon ? "restart" : "start";
+            throw new IllegalStateException("Could not " + verb + " Tor", e.getCause());
+        }
+    }
+
+    // kmp-tor's blocking variants consume the interrupt status of the calling thread: wait on an own future instead
+    private CompletableFuture<Void> enqueue(Action action) {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        runtime.enqueue(action, done::completeExceptionally, unit -> done.complete(null));
+        return done;
+    }
+
+    /**
+     * The view of a starting Tor that {@link #awaitReady(Bootstrap, long, Clock)} needs.
+     */
+    interface Bootstrap {
+        boolean isReady();
+
+        /**
+         * Returns Tor's bootstrap progress in percent.
+         */
+        int progress();
+
+        void restart(long deadline) throws InterruptedException, TimeoutException;
+    }
+
+    /**
+     * A source of time, replaceable in tests.
+     */
+    interface Clock {
+        Clock SYSTEM = new Clock() {
+            @Override
+            public long nanoTime() {
+                return System.nanoTime();
+            }
+
+            @Override
+            public void sleep(Duration duration) throws InterruptedException {
+                Thread.sleep(duration);
+            }
+        };
+
+        long nanoTime();
+
+        void sleep(Duration duration) throws InterruptedException;
+    }
+
+    /**
+     * Waits until Tor is ready, and restarts it whenever it has not connected to any relay within
+     * {@link #RELAY_CONNECT_TIMEOUT}.
+     *
+     * @throws TimeoutException if Tor is not ready by the deadline
+     */
+    static void awaitReady(Bootstrap tor, long deadline, Clock clock) throws InterruptedException, TimeoutException {
+        long restartAt = clock.nanoTime() + RELAY_CONNECT_TIMEOUT.toNanos();
+        while (!tor.isReady()) {
+            long now = clock.nanoTime();
+            if (now - deadline >= 0) {
+                throw new TimeoutException();
+            }
+            if (now - restartAt >= 0 && tor.progress() < BOOTSTRAP_CONNECTED_TO_RELAY) {
+                log.warn("Tor could not connect to any relay within {}: restarting Tor to try other relays", RELAY_CONNECT_TIMEOUT);
+                tor.restart(deadline);
+                restartAt = clock.nanoTime() + RELAY_CONNECT_TIMEOUT.toNanos();
+            }
+            clock.sleep(READY_POLL_INTERVAL);
+        }
+    }
+
+    static String notReadyMessage(Duration timeout, int bootstrapProgress) {
+        String message = "Tor did not become ready within " + timeout + ": bootstrapped " + bootstrapProgress + "%";
+        if (bootstrapProgress < BOOTSTRAP_CONNECTED_TO_RELAY) {
+            return message + ", could not connect to any relay (is the network unavailable or is Tor blocked?)";
+        }
+        return message;
     }
 
     private static TorRuntime createRuntime(File workingDirectory, List<HiddenServiceDefinition> hiddenServices) {
         TorRuntime.Environment environment = TorRuntime.Environment.Builder(
                 workingDirectory,
                 new File(workingDirectory, "cache"),
-                ResourceLoaderTorExec::getOrCreate
+                ResourceLoaderTorExec::getOrCreate,
+                // completes the futures of enqueued jobs right away, on kmp-tor's thread
+                env -> env.defaultEventExecutor = OnEvent.Executor.Immediate.INSTANCE
         );
 
         // returns the existing runtime (and ignores this configuration) if one was created for the environment before
@@ -223,6 +335,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     private static void configureHiddenService(TorConfig.BuilderScope config, HiddenServiceDefinition hiddenService) {
+        // kmp-tor configures the target port only: tor forwards to 127.0.0.1, see requireLocalTarget
         config.tryConfigure(TorOption.HiddenServiceDir.INSTANCE, hs -> hs
                 .directory(hiddenService.getDirectory().getAbsoluteFile())
                 .version(ONION_SERVICE_VERSION)
@@ -230,29 +343,80 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     private static synchronized void acquire(File workingDirectory, List<HiddenServiceDefinition> hiddenServices) {
-        if (RUNNING_WORKING_DIRECTORIES.contains(workingDirectory)) {
+        if (RUNNING_WORKING_DIRECTORIES.containsKey(workingDirectory)) {
             throw new IllegalStateException("Tor is already running in working directory " + workingDirectory);
         }
 
         List<String> configuration = hiddenServices.stream()
                 .map(it -> String.format("%s %d %d", it.getDirectory().getAbsolutePath(), it.getVirtualPort(), it.getPort()))
                 .toList();
-        List<String> existingConfiguration = CONFIGURATION_BY_WORKING_DIRECTORY.putIfAbsent(workingDirectory, configuration);
+        List<String> existingConfiguration = CONFIGURATION_BY_WORKING_DIRECTORY.get(workingDirectory);
         if (existingConfiguration != null && !existingConfiguration.equals(configuration)) {
             throw new IllegalStateException(String.format(
                     "Working directory %s has been used with other onion services before in this JVM: "
                             + "use another working directory to start Tor with different onion services", workingDirectory));
         }
 
-        RUNNING_WORKING_DIRECTORIES.add(workingDirectory);
-    }
-
-    private static synchronized void release(File workingDirectory) {
-        RUNNING_WORKING_DIRECTORIES.remove(workingDirectory);
+        FileChannel lock = lockAgainstOtherProcesses(workingDirectory);
+        // only now tor's runtime is created, which fixes the configuration of the working directory
+        CONFIGURATION_BY_WORKING_DIRECTORY.putIfAbsent(workingDirectory, configuration);
+        RUNNING_WORKING_DIRECTORIES.put(workingDirectory, lock);
     }
 
     /**
-     * kmp-tor lets onion services target a port on the loopback interface only.
+     * Two tor processes cannot share a working directory: the second one would fail with an obscure error.
+     */
+    private static FileChannel lockAgainstOtherProcesses(File workingDirectory) {
+        Path lockFile = workingDirectory.toPath().resolve(LOCK_FILE_NAME);
+        FileChannel channel = null;
+        boolean locked = false;
+        try {
+            createDirectories(workingDirectory.toPath());
+            channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            if (channel.tryLock() == null) {
+                throw new IllegalStateException("Tor is already running in working directory " + workingDirectory
+                        + " in another process");
+            }
+            locked = true;
+            return channel;
+        } catch (OverlappingFileLockException e) {
+            throw new IllegalStateException("Working directory " + workingDirectory + " is locked by this JVM", e);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not lock working directory " + workingDirectory, e);
+        } finally {
+            if (!locked) {
+                closeQuietly(channel);
+            }
+        }
+    }
+
+    private static void createDirectories(Path directory) throws IOException {
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            // tor's data must only be accessible by the owner
+            Files.createDirectories(directory, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        } else {
+            Files.createDirectories(directory);
+        }
+    }
+
+    private static synchronized void release(File workingDirectory) {
+        closeQuietly(RUNNING_WORKING_DIRECTORIES.remove(workingDirectory));
+    }
+
+    private static void closeQuietly(FileChannel channelOrNull) {
+        if (channelOrNull == null) {
+            return;
+        }
+        try {
+            channelOrNull.close(); // releases the lock
+        } catch (IOException e) {
+            log.warn("Could not release lock of Tor working directory", e);
+        }
+    }
+
+    /**
+     * kmp-tor lets onion services forward traffic to {@code 127.0.0.1} only. The service must listen there, either
+     * directly or on all interfaces (a wildcard address).
      */
     static void requireLocalTarget(HiddenServiceDefinition hiddenService) {
         InetAddress host;
@@ -261,9 +425,10 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         } catch (UnknownHostException e) {
             throw new IllegalArgumentException("Cannot resolve host of hidden service " + hiddenService.getName(), e);
         }
-        if (!host.isLoopbackAddress() && !host.isAnyLocalAddress()) {
+        if (!host.isAnyLocalAddress() && !"127.0.0.1".equals(host.getHostAddress())) {
             throw new IllegalArgumentException(String.format(
-                    "Hidden service '%s' targets host '%s': embedded Tor only supports targets on the loopback interface",
+                    "Hidden service '%s' targets host '%s': embedded Tor forwards onion service traffic to 127.0.0.1, "
+                            + "hence the service must listen on 127.0.0.1 or on all interfaces",
                     hiddenService.getName(), hiddenService.getHost()));
         }
     }

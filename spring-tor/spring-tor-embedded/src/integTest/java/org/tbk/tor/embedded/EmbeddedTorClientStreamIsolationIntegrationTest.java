@@ -143,7 +143,7 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
         try {
             IllegalStateException e = assertThrows(IllegalStateException.class, sut::newIdentity);
 
-            assertThat(e.getMessage(), is("Could not request a new identity from Tor"));
+            assertThat(e.getMessage(), is("Interrupted while requesting a new identity from Tor"));
             assertThat("interrupt status is preserved", Thread.currentThread().isInterrupted(), is(true));
         } finally {
             Thread.interrupted(); // clear the flag again for the following tests

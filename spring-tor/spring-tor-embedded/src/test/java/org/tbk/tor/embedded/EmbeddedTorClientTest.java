@@ -1,30 +1,39 @@
 package org.tbk.tor.embedded;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.LongUnaryOperator;
 
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class EmbeddedTorClientTest {
 
-    @Test
-    void itShouldLetTorChooseTheSocksPort() {
-        TorConfig config = TorConfig.Builder(builder -> EmbeddedTorClient.configure(builder, List.of()));
-
-        // kmp-tor would default to 9050 if that port seems free, which races with other tor processes starting
-        // at the same time (e.g. tests running in parallel): only one of them can bind the port
-        assertThat(config.toString(), containsString("__SocksPort auto"));
-    }
+    private static final long SECOND = Duration.ofSeconds(1).toNanos();
 
     private static HiddenServiceDefinition hiddenServiceTargeting(String host) {
         return HiddenServiceDefinition.builder()
@@ -36,24 +45,35 @@ class EmbeddedTorClientTest {
                 .build();
     }
 
+    @Test
+    void itShouldLetTorChooseTheSocksPort() {
+        TorConfig config = TorConfig.Builder(builder -> EmbeddedTorClient.configure(builder, List.of()));
+
+        // kmp-tor would default to 9050 if that port seems free, which races with other tor processes starting
+        // at the same time (e.g. tests running in parallel): only one of them can bind the port
+        assertThat(config.toString(), containsString("__SocksPort auto"));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"127.0.0.1", "127.0.0.2", "localhost", "::1", "0.0.0.0", "::"})
-    void itShouldAcceptLoopbackAndWildcardTargets(String host) {
+    @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "::"})
+    void itShouldAcceptTargetsTorCanForwardTo(String host) {
         assertDoesNotThrow(() -> EmbeddedTorClient.requireLocalTarget(hiddenServiceTargeting(host)));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "127.0.0.2", // loopback, but tor forwards to 127.0.0.1 only
+            "::1",
             "192.0.2.1", // TEST-NET-1
             "2001:db8::1" // IPv6 documentation prefix
     })
-    void itShouldRejectNonLoopbackTargets(String host) {
+    void itShouldRejectTargetsTorDoesNotForwardTo(String host) {
         HiddenServiceDefinition hiddenService = hiddenServiceTargeting(host);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> EmbeddedTorClient.requireLocalTarget(hiddenService));
 
-        assertThat(e.getMessage(), containsString("loopback"));
+        assertThat(e.getMessage(), containsString("forwards onion service traffic to 127.0.0.1"));
     }
 
     @Test
@@ -68,7 +88,7 @@ class EmbeddedTorClientTest {
     }
 
     @Test
-    void itShouldRejectNonLoopbackTargetBeforeStartingTor() {
+    void itShouldRejectInvalidTargetBeforeStartingTor() {
         File workingDirectory = new File("build/tmp/embedded-tor-client-test");
         List<HiddenServiceDefinition> hiddenServices = List.of(hiddenServiceTargeting("192.0.2.1"));
         Duration timeout = Duration.ofSeconds(1);
@@ -76,6 +96,203 @@ class EmbeddedTorClientTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> EmbeddedTorClient.start(workingDirectory, hiddenServices, timeout));
 
-        assertThat(e.getMessage(), containsString("loopback"));
+        assertThat(e.getMessage(), containsString("127.0.0.1"));
+    }
+
+    @Test
+    void itShouldRefuseWorkingDirectoryLockedInThisJvm() throws IOException {
+        File workingDirectory = new File("build/tmp/embedded-tor-client-test/locked-in-jvm");
+        Path lockFile = lockFile(workingDirectory);
+        Duration timeout = Duration.ofSeconds(1);
+
+        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var ignored = channel.lock()) {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> EmbeddedTorClient.start(workingDirectory, List.of(), timeout));
+
+            assertThat(e.getMessage(), containsString("is locked by this JVM"));
+        }
+    }
+
+    @Test
+    void itShouldNotFixOnionServicesOfWorkingDirectoryIfStartIsRefused() throws IOException {
+        File workingDirectory = new File("build/tmp/embedded-tor-client-test/locked-then-other-services");
+        Path lockFile = lockFile(workingDirectory);
+        Duration timeout = Duration.ofSeconds(1);
+        List<HiddenServiceDefinition> servicesA = List.of(hiddenServiceTargeting("127.0.0.1"));
+        List<HiddenServiceDefinition> servicesB = List.of();
+
+        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var ignored = channel.lock()) {
+            assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.start(workingDirectory, servicesA, timeout));
+
+            // tor has not run in this working directory, hence it may still be used with other onion services
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> EmbeddedTorClient.start(workingDirectory, servicesB, timeout));
+            assertThat(e.getMessage(), containsString("is locked by this JVM"));
+        }
+    }
+
+    @Test
+    @SuppressFBWarnings(value = "COMMAND_INJECTION", justification = "starts this JVM's java executable")
+    void itShouldRefuseWorkingDirectoryInUseByAnotherProcess() throws IOException, InterruptedException {
+        File workingDirectory = new File("build/tmp/embedded-tor-client-test/locked-by-other-process");
+        Path lockFile = lockFile(workingDirectory);
+        Duration timeout = Duration.ofSeconds(1);
+
+        Process other = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"),
+                LockHolder.class.getName(),
+                lockFile.toString()
+        ).redirectErrorStream(true).start();
+        try (BufferedReader output = new BufferedReader(new InputStreamReader(other.getInputStream(), StandardCharsets.UTF_8))) {
+            assertThat("other process holds the lock", output.readLine(), is(LockHolder.LOCKED));
+
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> EmbeddedTorClient.start(workingDirectory, List.of(), timeout));
+
+            assertThat(e.getMessage(), containsString("in another process"));
+        } finally {
+            other.getOutputStream().close(); // lets the other process exit
+            assertThat(other.waitFor(10, TimeUnit.SECONDS), is(true));
+        }
+    }
+
+    private static Path lockFile(File workingDirectory) throws IOException {
+        Path directory = workingDirectory.getAbsoluteFile().toPath();
+        Files.createDirectories(directory);
+        return directory.resolve(".tor-client.lock");
+    }
+
+    /**
+     * Holds the lock on the given file until its standard input is closed.
+     */
+    public static final class LockHolder {
+        static final String LOCKED = "locked";
+
+        public static void main(String[] args) throws IOException {
+            try (FileChannel channel = FileChannel.open(Path.of(args[0]), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                 var ignored = channel.lock();
+                 OutputStream signal = new FileOutputStream(FileDescriptor.out)) {
+                signal.write((LOCKED + "\n").getBytes(StandardCharsets.UTF_8));
+                signal.flush();
+                System.in.readAllBytes();
+            }
+        }
+    }
+
+    @Test
+    void itShouldNotRestartTorThatIsReady() throws InterruptedException, TimeoutException {
+        FakeTor tor = new FakeTor(now -> 100).readyAt(0);
+
+        EmbeddedTorClient.awaitReady(tor, 60 * SECOND, tor);
+
+        assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldRestartTorThatDoesNotConnectToAnyRelay() throws InterruptedException, TimeoutException {
+        // stuck "connecting to a relay" until restarted, then ready within seconds
+        FakeTor tor = new FakeTor(now -> 5);
+        tor.onRestart = () -> tor.progressing(now -> 100).readyAt(tor.now + 5 * SECOND);
+
+        EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
+
+        assertThat(tor.restarts, hasSize(1));
+        assertThat(tor.restarts.getFirst(), is(30 * SECOND));
+    }
+
+    @Test
+    void itShouldNotRestartTorThatIsConnectedButSlow() throws InterruptedException, TimeoutException {
+        // connected to a relay, still downloading the network directory after a minute
+        FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : 45).readyAt(100 * SECOND);
+
+        EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
+
+        assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldRestartRepeatedlyUntilTheDeadline() {
+        FakeTor tor = new FakeTor(now -> 5);
+
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 100 * SECOND, tor));
+
+        assertThat(tor.restarts, contains(30 * SECOND, 60 * SECOND, 90 * SECOND));
+    }
+
+    @Test
+    void itShouldTimeOutWithoutRestartIfDeadlineHasPassed() {
+        FakeTor tor = new FakeTor(now -> 0);
+
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 0, tor));
+
+        assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldExplainWhyTorIsNotReady() {
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 5), allOf(
+                containsString("did not become ready within PT2M"),
+                containsString("bootstrapped 5%"),
+                containsString("could not connect to any relay")
+        ));
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45), allOf(
+                containsString("bootstrapped 45%"),
+                not(containsString("relay"))
+        ));
+    }
+
+    /**
+     * A starting tor and a clock: time passes only when sleeping.
+     */
+    private static final class FakeTor implements EmbeddedTorClient.Bootstrap, EmbeddedTorClient.Clock {
+        private final List<Long> restarts = new ArrayList<>();
+        private long now;
+        private long readyAt = Long.MAX_VALUE;
+        private LongUnaryOperator progressAt;
+        private Runnable onRestart = () -> {
+        };
+
+        FakeTor(LongUnaryOperator progressAt) {
+            this.progressAt = progressAt;
+        }
+
+        FakeTor readyAt(long time) {
+            this.readyAt = time;
+            return this;
+        }
+
+        FakeTor progressing(LongUnaryOperator progressAt) {
+            this.progressAt = progressAt;
+            return this;
+        }
+
+        @Override
+        public boolean isReady() {
+            return now >= readyAt;
+        }
+
+        @Override
+        public int progress() {
+            return (int) progressAt.applyAsLong(now);
+        }
+
+        @Override
+        public void restart(long deadline) {
+            restarts.add(now);
+            onRestart.run();
+        }
+
+        @Override
+        public long nanoTime() {
+            return now;
+        }
+
+        @Override
+        public void sleep(Duration duration) {
+            now += duration.toNanos();
+        }
     }
 }

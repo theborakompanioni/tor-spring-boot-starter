@@ -5,6 +5,10 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +24,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class EmbeddedTorClientLifecycleIntegrationTest {
 
@@ -95,6 +100,35 @@ class EmbeddedTorClientLifecycleIntegrationTest {
 
         client.close();
         assertDoesNotThrow(client::close);
+    }
+
+    @Test
+    void itShouldCreateWorkingDirectoryAccessibleByOwnerOnly() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX file system");
+        File workingDirectory = workingDirectory("permissions-" + System.nanoTime());
+
+        try (EmbeddedTorClient ignored = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.toPath())), is("rwx------"));
+        }
+    }
+
+    @Test
+    void itShouldNotStopTorOfAnotherClientWhenClosedAgain() {
+        File workingDirectory = workingDirectory("close-again");
+        EmbeddedTorClient first = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT);
+        first.close();
+
+        // kmp-tor shares the tor runtime of a working directory between clients
+        try (EmbeddedTorClient second = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+            first.close();
+
+            assertThat("tor of the second client keeps running", second.getSocksAddress(), is(notNullValue()));
+            assertThrows(IllegalStateException.class, first::getSocksAddress);
+            assertThrows(IllegalStateException.class, first::newIdentity);
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT));
+            assertThat("working directory is still in use", e.getMessage(), containsString("already running"));
+        }
     }
 
     @Test
