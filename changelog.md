@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - add module `spring-tor-embedded` with `EmbeddedTorClient`, a `TorClient` that runs Tor via
   [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported)
+- add `ExternalTorClient`, a `TorClient` for a Tor instance managed outside the application (e.g. a sidecar container)
 
 ### Fixed
 - fix: `Onion-Location` header pointed to the wrong port for hidden services with a non-default virtual port
