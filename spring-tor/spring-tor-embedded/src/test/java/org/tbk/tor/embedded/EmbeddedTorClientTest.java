@@ -1,5 +1,6 @@
 package org.tbk.tor.embedded;
 
+import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -15,6 +16,15 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class EmbeddedTorClientTest {
+
+    @Test
+    void itShouldLetTorChooseTheSocksPort() {
+        TorConfig config = TorConfig.Builder(builder -> EmbeddedTorClient.configure(builder, List.of()));
+
+        // kmp-tor would default to 9050 if that port seems free, which races with other tor processes starting
+        // at the same time (e.g. tests running in parallel): only one of them can bind the port
+        assertThat(config.toString(), containsString("__SocksPort auto"));
+    }
 
     private static HiddenServiceDefinition hiddenServiceTargeting(String host) {
         return HiddenServiceDefinition.builder()

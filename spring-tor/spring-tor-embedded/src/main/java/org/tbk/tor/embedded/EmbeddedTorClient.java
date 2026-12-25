@@ -7,6 +7,7 @@ import io.matthewnelson.kmp.tor.runtime.RuntimeEvent;
 import io.matthewnelson.kmp.tor.runtime.TorRuntime;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorOption;
+import io.matthewnelson.kmp.tor.runtime.core.config.builder.BuilderScopePort;
 import io.matthewnelson.kmp.tor.runtime.core.ctrl.TorCmd;
 import io.matthewnelson.kmp.tor.runtime.core.net.IPSocketAddress;
 import io.matthewnelson.kmp.tor.runtime.core.net.Port;
@@ -207,10 +208,18 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
         // returns the existing runtime (and ignores this configuration) if one was created for the environment before
         return TorRuntime.Builder(environment, builder -> builder
-                .config((config, env) -> hiddenServices.forEach(it -> configureHiddenService(config, it)))
+                .config((config, env) -> configure(config, hiddenServices))
                 .observerStatic(RuntimeEvent.ERROR.INSTANCE, it -> log.warn("Tor runtime error", it))
                 .observerStatic(RuntimeEvent.LOG.WARN.INSTANCE, EmbeddedTorClient::logWarn)
                 .observerStatic(RuntimeEvent.LOG.INFO.INSTANCE, EmbeddedTorClient::logInfo));
+    }
+
+    static void configure(TorConfig.BuilderScope config, List<HiddenServiceDefinition> hiddenServices) {
+        // let tor choose a free port: kmp-tor would use 9050 if it seems to be free, but another tor starting at the same
+        // time can bind it first, and starting fails with "Failed to bind one of the listener ports".
+        // __SocksPort is tor's variant of SocksPort that SAVECONF does not write to the torrc; kmp-tor uses it, too.
+        config.configure(TorOption.__SocksPort.INSTANCE, BuilderScopePort.Socks::auto);
+        hiddenServices.forEach(it -> configureHiddenService(config, it));
     }
 
     private static void configureHiddenService(TorConfig.BuilderScope config, HiddenServiceDefinition hiddenService) {

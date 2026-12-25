@@ -57,6 +57,13 @@ class EmbeddedTorClientIntegrationTest {
     }
 
     @Test
+    void itShouldLetTorChooseAFreeSocksPort() {
+        // a fixed port (kmp-tor defaults to 9050) fails to bind if another tor, e.g. of a test running
+        // in parallel, takes it between kmp-tor's availability check and tor binding the port
+        assertThat(sut.getSocksAddress().getPort(), is(not(9050)));
+    }
+
+    @Test
     void itShouldRouteTrafficThroughTor() throws IOException {
         try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(sut).build()) {
             String body = client.execute(new HttpGet(CHECK_TOR_API_URL), new BasicHttpClientResponseHandler());
