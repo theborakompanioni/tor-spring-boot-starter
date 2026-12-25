@@ -1,0 +1,135 @@
+package org.tbk.tor.embedded;
+
+import com.google.common.base.Throwables;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import org.junit.jupiter.api.Test;
+
+import java.io.File;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class EmbeddedTorClientLifecycleIntegrationTest {
+
+    private static final Duration STARTUP_TIMEOUT = Duration.ofSeconds(120);
+
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
+    private static File workingDirectory(String name) {
+        return new File("build/tmp/embedded-tor-lifecycle/" + name);
+    }
+
+    @Test
+    void itShouldFailIfTorDoesNotBecomeReadyInTimeAndReleaseWorkingDirectory() {
+        File workingDirectory = workingDirectory("timeout");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ZERO));
+        assertThat(e.getMessage(), containsString("did not become ready"));
+
+        // the working directory has been released and tor stopped: it can be started again
+        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+            assertThat(client.getSocksAddress(), is(notNullValue()));
+        }
+    }
+
+    @Test
+    void itShouldFailIfInterruptedAndReleaseWorkingDirectory() {
+        File workingDirectory = workingDirectory("interrupted");
+
+        Thread.currentThread().interrupt();
+        try {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT));
+            assertThat("failure caused by interruption: " + Throwables.getStackTraceAsString(e),
+                    e.getMessage(), containsString("Interrupted"));
+            assertThat("interrupt flag is preserved", Thread.currentThread().isInterrupted(), is(true));
+        } finally {
+            // clear the interrupt flag for subsequent code
+            Thread.interrupted();
+        }
+
+        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+            assertThat(client.getSocksAddress(), is(notNullValue()));
+        }
+    }
+
+    @Test
+    void itShouldNotProvideSocksAddressAfterClose() {
+        EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory("closed"), List.of(), STARTUP_TIMEOUT);
+        client.close();
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, client::getSocksAddress);
+        assertThat(e.getMessage(), containsString("not available"));
+    }
+
+    @Test
+    void itShouldStopTorWhenClosedFromInterruptedThread() {
+        EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory("close-interrupted"), List.of(), STARTUP_TIMEOUT);
+
+        Thread.currentThread().interrupt();
+        try {
+            client.close();
+            assertThat("interrupt flag is preserved", Thread.currentThread().isInterrupted(), is(true));
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThrows(IllegalStateException.class, client::getSocksAddress, "tor has been stopped");
+    }
+
+    @Test
+    void itShouldTolerateClosingTwice() {
+        EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory("close-twice"), List.of(), STARTUP_TIMEOUT);
+
+        client.close();
+        assertDoesNotThrow(client::close);
+    }
+
+    @Test
+    void itShouldAllowOnlyOneConcurrentStartInSameWorkingDirectory() throws InterruptedException {
+        File workingDirectory = workingDirectory("concurrent");
+        CountDownLatch go = new CountDownLatch(1);
+        Callable<EmbeddedTorClient> start = () -> {
+            go.await();
+            return EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT);
+        };
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<EmbeddedTorClient>> futures = List.of(executor.submit(start), executor.submit(start));
+            go.countDown();
+
+            List<EmbeddedTorClient> started = new ArrayList<>();
+            List<Throwable> failures = new ArrayList<>();
+            for (Future<EmbeddedTorClient> future : futures) {
+                try {
+                    started.add(future.get(STARTUP_TIMEOUT.toSeconds() + 10, TimeUnit.SECONDS));
+                } catch (ExecutionException e) {
+                    failures.add(e.getCause());
+                } catch (java.util.concurrent.TimeoutException e) {
+                    failures.add(e);
+                }
+            }
+            started.forEach(EmbeddedTorClient::close);
+
+            assertThat("exactly one start succeeds", started, hasSize(1));
+            assertThat(failures, hasSize(1));
+            assertThat(failures.getFirst(), is(instanceOf(IllegalStateException.class)));
+            assertThat(failures.getFirst().getMessage(), containsString("already running"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+}

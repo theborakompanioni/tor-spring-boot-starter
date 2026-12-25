@@ -15,6 +15,7 @@ import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.Closeable;
 import java.io.File;
+import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
@@ -86,25 +87,47 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             Action.startDaemonSync(client.runtime);
             client.awaitReady(startupTimeout);
             return client;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            abort(client, directory);
-            throw new IllegalStateException("Interrupted while starting Tor", e);
-        } catch (IllegalStateException e) {
-            abort(client, directory);
-            throw e;
         } catch (Throwable e) {
-            abort(client, directory);
-            throw new IllegalStateException("Could not start Tor", e);
+            throw abort(client, directory, e);
         }
     }
 
-    private static void abort(EmbeddedTorClient clientOrNull, File workingDirectory) {
-        if (clientOrNull != null) {
-            clientOrNull.close();
-        } else {
-            release(workingDirectory);
+    /**
+     * Stops tor (if started) and releases the working directory after a failed start.
+     *
+     * @return the exception to throw
+     */
+    private static IllegalStateException abort(EmbeddedTorClient clientOrNull, File workingDirectory, Throwable cause) {
+        // kmp-tor might have consumed the interrupt flag already, hence the causal chain is inspected as well
+        boolean interrupted = Thread.interrupted() || isInterruption(cause);
+        try {
+            if (clientOrNull != null) {
+                clientOrNull.close();
+            } else {
+                release(workingDirectory);
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
+
+        if (interrupted) {
+            return new IllegalStateException("Interrupted while starting Tor", cause);
+        }
+        if (cause instanceof IllegalStateException e) {
+            return e;
+        }
+        return new IllegalStateException("Could not start Tor", cause);
+    }
+
+    private static boolean isInterruption(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -120,16 +143,21 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
-     * Stops Tor. Does nothing if it is not running.
+     * Stops Tor. Does nothing if it is not running. Preserves the interrupt status of the calling thread.
      */
     @Override
     public void close() {
+        // an interrupt would abort stopping tor and leave it running: stop it and restore the flag afterwards
+        boolean interrupted = Thread.interrupted();
         try {
             Action.stopDaemonSync(runtime);
         } catch (Throwable e) {
             log.warn("Error while stopping Tor", e);
         } finally {
             release(workingDirectory);
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -190,7 +218,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     /**
      * kmp-tor lets onion services target a port on the loopback interface only.
      */
-    private static void requireLocalTarget(HiddenServiceDefinition hiddenService) {
+    static void requireLocalTarget(HiddenServiceDefinition hiddenService) {
         InetAddress host;
         try {
             host = InetAddress.getByName(hiddenService.getHost());
