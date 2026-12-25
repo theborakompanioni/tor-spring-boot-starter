@@ -27,7 +27,8 @@ public class TorAutoConfigProperties implements Validator {
     private static final boolean DEFAULT_AUTO_PUBLISH_ENABLED = true;
     private static final String DEFAULT_WORKING_DIRECTORY = "tor-working-dir";
     private static final int DEFAULT_VIRTUAL_PORT = 80; // http: 80; https: 443
-    private static final Duration DEFAULT_START_TIMEOUT = Duration.ofSeconds(60);
+    // a first start downloads the network directory, which can take longer than a minute on slow or busy hosts
+    private static final Duration DEFAULT_START_TIMEOUT = Duration.ofSeconds(120);
     private static final OnionLocationHeaderProperties DEFAULT_ONION_LOCATION_HEADER = new OnionLocationHeaderProperties(true, false);
 
     private static final HealthCheckProperties DEFAULT_HEALTH_CHECK = new HealthCheckProperties(null, null);

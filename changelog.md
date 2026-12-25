@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Note:** if you relied on the millisecond interpretation, specify the unit explicitly (e.g. `500ms`).
 
 ### Changed
+- raise the default of `org.tbk.tor.startup-timeout` from `60s` to `120s`: a first start of the embedded Tor
+  downloads the network directory, which exceeded 60s on slow or busy hosts and made the application fail to start
 - upgrade: update spring-boot from v4.1.1 to v4.2.1
 - upgrade: update guava from v33.7.1 to v33.8.0
 - **breaking:** replace [netlayer](https://github.com/bisq-network/netlayer), which is archived, with

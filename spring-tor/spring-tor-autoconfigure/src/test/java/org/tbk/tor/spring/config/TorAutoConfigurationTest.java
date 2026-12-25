@@ -48,14 +48,9 @@ class TorAutoConfigurationTest {
             .add("onionLocationHeaderFilter")
             .build();
 
-    // bootstrapping tor can take longer than the default timeout on a busy machine
-    private static final String STARTUP_TIMEOUT = "org.tbk.tor.startup-timeout=120s";
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner();
 
-    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-            .withPropertyValues(STARTUP_TIMEOUT);
-
-    private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner()
-            .withPropertyValues(STARTUP_TIMEOUT);
+    private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner();
 
     // kmp-tor fixes the configuration of a working directory when tor is started the first time in a JVM,
     // hence tests that start tor with different hidden services must use separate working directories.

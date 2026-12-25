@@ -22,7 +22,7 @@ org.tbk.tor:
   enabled: true  # whether auto-config should run - default is `true`
   auto-publish-enabled: true # auto publish the web port as hidden service - default is `true`
   working-directory: 'my-tor-directory' # the working directory for tor - default is `tor-working-dir`
-  startup-timeout: 30s # max startup duration for tor to successfully start - default is `60s`
+  startup-timeout: 30s # max startup duration for tor to successfully start - default is `120s`
   mode: embedded # `embedded` runs tor as child process, `external` connects to a running tor - default is `embedded`
 ```
 

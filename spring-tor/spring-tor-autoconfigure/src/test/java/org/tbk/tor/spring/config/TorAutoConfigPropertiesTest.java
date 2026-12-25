@@ -51,7 +51,7 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.getWorkingDirectory(), is("tor-working-dir"));
             assertThat(properties.getAutoPublishEnabled(), is(true));
             assertThat(properties.getVirtualPort(), is(80));
-            assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(60)));
+            assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(120)));
             assertThat(properties.getOnionLocationHeader().isEnabled(), is(true));
             assertThat(properties.getOnionLocationHeader().isAllowOnLocalhostHttp(), is(false));
             assertThat(properties.getHealth().getTimeout(), is(Duration.ofSeconds(30)));
