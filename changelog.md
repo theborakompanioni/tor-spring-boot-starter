@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on HTTPS requests (e.g. `virtual-port: 443` resulted in `http://<onion>/` instead of `http://<onion>:443/`).
   The port is now omitted only if it is the default HTTP port (80) of the onion URL.
 - fix: `HiddenServiceProperties` validated the `directory` instead of the `host` for whitespaces
+- fix: durations without unit (e.g. `org.tbk.tor.startup-timeout: 60`, `org.tbk.tor.health.timeout: 30`) were
+  interpreted as milliseconds instead of seconds since properties use constructor binding (v0.7.0).
+  **Note:** if you relied on the millisecond interpretation, specify the unit explicitly (e.g. `500ms`).
 
 ### Changed
 - refactor: use `@AutoConfiguration` for all auto-configuration classes (ordering via `before`/`after`, no bean method proxying)

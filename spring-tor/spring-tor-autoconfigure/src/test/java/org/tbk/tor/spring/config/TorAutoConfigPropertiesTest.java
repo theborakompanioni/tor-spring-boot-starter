@@ -81,6 +81,20 @@ class TorAutoConfigPropertiesTest {
         });
     }
 
+    @Test
+    void itShouldBindDurationsWithoutUnitAsSeconds() {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.startup-timeout=5",
+                "org.tbk.tor.health.timeout=7"
+        ).run(context -> {
+            assertThat(context.getStartupFailure(), is(nullValue()));
+
+            TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
+            assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(5)));
+            assertThat(properties.getHealth().getTimeout(), is(Duration.ofSeconds(7)));
+        });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {" ", "   "})
     void itShouldRejectBlankWorkingDirectory(String workingDirectory) {
