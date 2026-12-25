@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.EmbeddedTorClient;
@@ -32,18 +33,26 @@ public class TorAutoConfiguration {
 
     /**
      * Starts Tor as a child process. All {@link HiddenServiceDefinition} beans are published as onion services.
+     *
+     * <p>A nested configuration, so that the bean can have the type {@link EmbeddedTorClient}, which can be injected,
+     * and the class is only loaded if the optional embedded module is present.
      */
-    @Bean(name = "torClient", destroyMethod = "close")
-    @ConditionalOnMissingBean(TorClient.class)
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(EmbeddedTorClient.class)
     @ConditionalOnProperty(value = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
-    @ConditionalOnClass(name = "org.tbk.tor.embedded.EmbeddedTorClient")
-    @SuppressFBWarnings("PATH_TRAVERSAL_IN")
-    public TorClient embeddedTorClient(ObjectProvider<HiddenServiceDefinition> hiddenServices) {
-        return EmbeddedTorClient.start(
-                new File(properties.getWorkingDirectory()),
-                hiddenServices.orderedStream().toList(),
-                properties.getStartupTimeout()
-        );
+    static class EmbeddedTorClientConfiguration {
+
+        @Bean(name = "torClient", destroyMethod = "close")
+        @ConditionalOnMissingBean(TorClient.class)
+        @SuppressFBWarnings("PATH_TRAVERSAL_IN")
+        EmbeddedTorClient embeddedTorClient(TorAutoConfigProperties properties,
+                                            ObjectProvider<HiddenServiceDefinition> hiddenServices) {
+            return EmbeddedTorClient.start(
+                    new File(properties.getWorkingDirectory()),
+                    hiddenServices.orderedStream().toList(),
+                    properties.getStartupTimeout()
+            );
+        }
     }
 
     /**

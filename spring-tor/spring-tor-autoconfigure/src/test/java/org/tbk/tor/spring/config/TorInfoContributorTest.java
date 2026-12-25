@@ -34,7 +34,18 @@ class TorInfoContributorTest {
 
         assertThat(details.get("proxy_available"), is(true));
         assertThat(details.get("proxy_port"), is(9050));
-        assertThat(details.get("proxy_address"), is(InetAddress.getLoopbackAddress()));
+        assertThat(details.get("proxy_address"), is(InetAddress.getLoopbackAddress().getHostName()));
+    }
+
+    @Test
+    void itShouldContributeProxyHostIfNotResolved() {
+        // e.g. the host of an external tor that could not be resolved at startup
+        InetSocketAddress socksAddress = InetSocketAddress.createUnresolved("tor-sidecar.invalid", 9050);
+
+        Map<?, ?> details = torDetails(new ExternalTorClient(socksAddress));
+
+        assertThat(details.get("proxy_available"), is(true));
+        assertThat(details.get("proxy_address"), is("tor-sidecar.invalid"));
     }
 
     @Test

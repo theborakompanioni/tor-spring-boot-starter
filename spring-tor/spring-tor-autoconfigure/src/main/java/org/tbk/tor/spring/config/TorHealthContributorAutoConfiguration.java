@@ -69,7 +69,8 @@ public class TorHealthContributorAutoConfiguration {
                 InetSocketAddress socksAddress = torClient.getSocksAddress();
                 detailBuilder.put("proxy_available", true)
                         .put("proxy_port", socksAddress.getPort())
-                        .put("proxy_address", socksAddress.getAddress());
+                        // the host string: the address is null if the host of an external tor is not resolved yet
+                        .put("proxy_address", socksAddress.getHostString());
             } catch (IllegalStateException e) {
                 detailBuilder.put("proxy_available", false);
             }

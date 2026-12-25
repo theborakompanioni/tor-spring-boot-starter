@@ -99,6 +99,8 @@ class TorAutoConfigurationTest {
                     });
 
                     assertThat(context.getBean(TorClient.class), is(instanceOf(EmbeddedTorClient.class)));
+                    assertThat("injectable as EmbeddedTorClient, e.g. for newIdentity()",
+                            context.getBean(EmbeddedTorClient.class), is(sameInstance(context.getBean(TorClient.class))));
 
                     Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
                     assertThat(hiddenServiceBeans.values(), is(empty()));
@@ -162,6 +164,7 @@ class TorAutoConfigurationTest {
                     TorClient torClient = context.getBean(TorClient.class);
                     assertThat(torClient, is(instanceOf(ExternalTorClient.class)));
                     assertThat(torClient.getSocksAddress(), is(new InetSocketAddress("127.0.0.1", 9150)));
+                    assertThat(context.getBeansOfType(EmbeddedTorClient.class).values(), is(empty()));
                 });
     }
 
