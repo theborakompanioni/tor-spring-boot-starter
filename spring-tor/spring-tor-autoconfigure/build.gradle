@@ -30,4 +30,7 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // runs a tor container to test "external" mode
+    integTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 }

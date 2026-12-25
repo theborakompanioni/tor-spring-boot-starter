@@ -1,7 +1,10 @@
 package org.tbk.tor.spring.config;
 
+import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -10,7 +13,11 @@ import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -168,6 +175,80 @@ class TorAutoConfigurationTest {
 
                     Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
                     assertThat(hiddenServiceBeans.values(), is(empty()));
+                });
+    }
+    @Test
+    void externalModeIsCaseInsensitive() {
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues("org.tbk.tor.mode=EXTERNAL")
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.getBean(TorClient.class), is(instanceOf(ExternalTorClient.class)));
+                });
+    }
+
+    @Test
+    void userDefinedTorClientTakesPrecedence() {
+        TorClient userDefinedTorClient = new ExternalTorClient(new InetSocketAddress("127.0.0.1", 9999));
+
+        // embedded mode (the default) - tor must not be started if a client is provided
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withBean("myTorClient", TorClient.class, () -> userDefinedTorClient)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.getBeansOfType(TorClient.class).values(), contains(sameInstance(userDefinedTorClient)));
+                    assertThat("auto-configured client backs off", context.containsBean("torClient"), is(false));
+                    assertThat("http client uses the provided client", context.containsBean("torHttpClient"), is(true));
+                });
+    }
+
+    @Test
+    void userDefinedHiddenServicesAreUsedInExternalMode(@TempDir Path hiddenServiceDirectory) throws IOException {
+        // e.g. a tor sidecar container publishes the application and shares its hidden service directory
+        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
+        HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
+                .directory(hiddenServiceDirectory.toFile())
+                .virtualPort(80)
+                .host("127.0.0.1")
+                .port(13337)
+                .build();
+
+        this.webContextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues("org.tbk.tor.mode=external", "server.port=13337")
+                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
+                .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.containsBean("applicationHiddenServiceDefinition"), is(false));
+                    assertThat(context.containsBean("onionLocationHeaderFilter"), is(true));
+                    assertThat(context.containsBean("hiddenServiceInfoContributor"), is(true));
+                    assertThat(context.getBean(HiddenServiceDefinition.class).getVirtualHost().orElseThrow(), is("external.onion"));
+                });
+    }
+
+    @Test
+    void startupFailsInEmbeddedModeWithoutEmbeddedModule() {
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))
+                .run(context -> {
+                    // no tor client can be created: beans depending on it cannot be satisfied
+                    assertThat(context.getStartupFailure(), is(notNullValue()));
+                    String messages = Throwables.getCausalChain(context.getStartupFailure()).stream()
+                            .map(Throwable::getMessage)
+                            .toList()
+                            .toString();
+                    assertThat(messages, containsString(TorClient.class.getName()));
+                });
+    }
+
+    @Test
+    void externalModeWorksWithoutEmbeddedModule() {
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))
+                .withPropertyValues("org.tbk.tor.mode=external")
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.getBean(TorClient.class), is(instanceOf(ExternalTorClient.class)));
                 });
     }
 }

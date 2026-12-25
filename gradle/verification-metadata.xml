@@ -248,6 +248,8 @@
             <trusting group="jakarta.activation" name="jakarta.activation-api" version="2.1.4"/>
          </trusted-key>
          <trusted-key id="6E7F910017655622A899639EE7D88DB8427DE651">
+            <trusting group="com.github.docker-java"/>
+            <trusting group="org.testcontainers"/>
             <trusting group="org.testcontainers" name="testcontainers-bom" version="1.21.4"/>
             <trusting group="org.testcontainers" name="testcontainers-bom" version="2.0.3"/>
          </trusted-key>
@@ -277,6 +279,7 @@
             <trusting group="org.apache" name="apache"/>
             <trusting group="org.apache" name="apache" version="27"/>
          </trusted-key>
+         <trusted-key id="8756C4F765C9AC3CB6B85D62379CE192D401AB61" group="org.rnorth.duct-tape" name="duct-tape" version="1.0.8"/>
          <trusted-key id="8A10792983023D5D14C93B488D7F1BEC1E2ECAE7" group="^com[.]fasterxml($|([.].*))" regex="true"/>
          <trusted-key id="8F9A3C6D105B9F57844A721D79E193516BE7998F">
             <trusting group="org.dom4j" name="dom4j" version="2.1.3"/>

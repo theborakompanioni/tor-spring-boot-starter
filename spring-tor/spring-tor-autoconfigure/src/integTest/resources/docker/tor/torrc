@@ -1,0 +1,6 @@
+# listen on all interfaces so that the SOCKS port can be published by the container runtime
+SocksPort 0.0.0.0:9050
+# only for tests - never expose an open SOCKS proxy to untrusted networks
+SocksPolicy accept *
+DataDirectory /var/lib/tor
+Log notice stdout
