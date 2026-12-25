@@ -12,13 +12,14 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.IOException;
-import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
 
 @Slf4j
 public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
     private static final String HEADER_NAME = "Onion-Location";
+    private static final String ONION_URL_SCHEME = "http";
+    private static final int DEFAULT_HTTP_PORT = 80;
 
     public static OnionLocationHeaderFilter noop() {
         return new OnionLocationHeaderFilter();
@@ -85,14 +86,11 @@ public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
         String virtualHost = hiddenService.getVirtualHost().orElseThrow();
         int virtualPort = hiddenService.getVirtualPort();
 
-        String scheme = request.getScheme();
-        boolean addPort = ("http".equals(scheme) && virtualPort != 80)
-                || ("https".equals(scheme) && virtualPort != 443);
-
+        // the onion url is always served via http - only omit the port if it is the default http port
         String onionUrl = ServletUriComponentsBuilder.fromRequestUri(request)
+                .scheme(ONION_URL_SCHEME)
                 .host(virtualHost)
-                .port("" + (addPort ? hiddenService.getVirtualPort() : "-1"))
-                .scheme("http")
+                .port(virtualPort == DEFAULT_HTTP_PORT ? -1 : virtualPort)
                 .build()
                 .toUriString();
 
@@ -111,12 +109,9 @@ public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
                 || HttpMethod.HEAD.matches(request.getMethod())
                 || HttpMethod.OPTIONS.matches(request.getMethod());
 
-        boolean isServedByNonOnionSite = Optional.of(request.getServerName())
-                .map(it -> !it.endsWith(".onion"))
-                .orElseGet(() -> {
-                    // assume served by onion site if we cannot determine. let's play it safe.
-                    return false;
-                });
+        // assume served by onion site if we cannot determine. let's play it safe.
+        String serverName = request.getServerName();
+        boolean isServedByNonOnionSite = serverName != null && !serverName.endsWith(".onion");
 
         return !hasOnionLocationHeader
                 && isSupportedMethod
