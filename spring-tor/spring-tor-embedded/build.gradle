@@ -1,0 +1,15 @@
+plugins {
+    id 'java'
+}
+
+description = 'tor embedded package'
+
+dependencies {
+    api project(':spring-tor:spring-tor-core')
+    api project(':spring-tor:spring-tor-hidden-service')
+
+    implementation libs.kmp.tor.runtime
+    implementation libs.kmp.tor.resource.exec
+
+    integTestImplementation project(':spring-tor:spring-tor-http-client')
+}

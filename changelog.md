@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- add module `spring-tor-embedded` with `EmbeddedTorClient`, a `TorClient` that runs Tor via
+  [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported)
+
 ### Fixed
 - fix: `Onion-Location` header pointed to the wrong port for hidden services with a non-default virtual port
   on HTTPS requests (e.g. `virtual-port: 443` resulted in `http://<onion>/` instead of `http://<onion>:443/`).

@@ -68,6 +68,8 @@ allprojects {
             failOnVersionConflict()
 
             force 'com.google.errorprone:error_prone_annotations:2.50.0'
+            // kotlin-stdlib requires 13.0, kmp-tor requires 23.0.0 (annotations only, no runtime behaviour)
+            force 'org.jetbrains:annotations:23.0.0'
         }
     }
 }
