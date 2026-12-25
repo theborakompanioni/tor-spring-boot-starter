@@ -63,13 +63,17 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     private static final Duration READY_POLL_INTERVAL = Duration.ofMillis(100);
 
     /**
-     * How long Tor may take to connect to its first relay before it is restarted. Tor sometimes keeps waiting for
-     * relays that do not answer; after a restart, it usually connects to other relays within seconds.
+     * How long Tor may take to start downloading the network directory before it is restarted. Tor sometimes keeps
+     * waiting for relays that do not answer, e.g. to connect or to complete the handshake; after a restart, it
+     * usually gets the directory from other relays within seconds. Before that, a restart loses no downloaded data.
      */
-    static final Duration RELAY_CONNECT_TIMEOUT = Duration.ofSeconds(30);
+    static final Duration BOOTSTRAP_STALL_TIMEOUT = Duration.ofSeconds(60);
 
     // tor's bootstrap progress once it has connected to a relay (phase "conn_done")
     private static final int BOOTSTRAP_CONNECTED_TO_RELAY = 10;
+
+    // tor's bootstrap progress once it is downloading the network directory (phase "loading_status")
+    private static final int BOOTSTRAP_LOADING_DIRECTORY = 30;
 
     private static final String LOCK_FILE_NAME = ".tor-client.lock";
 
@@ -93,7 +97,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     /**
      * Starts Tor and waits until it has bootstrapped and is ready to route traffic.
      *
-     * <p>If Tor cannot connect to any relay within {@link #RELAY_CONNECT_TIMEOUT}, it is restarted to try other
+     * <p>If Tor does not start to download the network directory within {@link #BOOTSTRAP_STALL_TIMEOUT}, it is
+     * restarted to try other
      * relays, as long as the startup timeout allows.
      *
      * @param workingDirectory directory for Tor's executable, data and cache
@@ -280,22 +285,26 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
-     * Waits until Tor is ready, and restarts it whenever it has not connected to any relay within
-     * {@link #RELAY_CONNECT_TIMEOUT}.
+     * Waits until Tor is ready, and restarts it whenever it has not started to download the network directory within
+     * {@link #BOOTSTRAP_STALL_TIMEOUT}.
      *
      * @throws TimeoutException if Tor is not ready by the deadline
      */
     static void awaitReady(Bootstrap tor, long deadline, Clock clock) throws InterruptedException, TimeoutException {
-        long restartAt = clock.nanoTime() + RELAY_CONNECT_TIMEOUT.toNanos();
+        long restartAt = clock.nanoTime() + BOOTSTRAP_STALL_TIMEOUT.toNanos();
         while (!tor.isReady()) {
             long now = clock.nanoTime();
             if (now - deadline >= 0) {
                 throw new TimeoutException();
             }
-            if (now - restartAt >= 0 && tor.progress() < BOOTSTRAP_CONNECTED_TO_RELAY) {
-                log.warn("Tor could not connect to any relay within {}: restarting Tor to try other relays", RELAY_CONNECT_TIMEOUT);
-                tor.restart(deadline);
-                restartAt = clock.nanoTime() + RELAY_CONNECT_TIMEOUT.toNanos();
+            if (now - restartAt >= 0) {
+                int progress = tor.progress();
+                if (progress < BOOTSTRAP_LOADING_DIRECTORY) {
+                    log.warn("Tor did not start to download the network directory within {} (bootstrapped {}%): "
+                            + "restarting Tor to try other relays", BOOTSTRAP_STALL_TIMEOUT, progress);
+                    tor.restart(deadline);
+                    restartAt = clock.nanoTime() + BOOTSTRAP_STALL_TIMEOUT.toNanos();
+                }
             }
             clock.sleep(READY_POLL_INTERVAL);
         }

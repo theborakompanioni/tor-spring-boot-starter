@@ -33,7 +33,8 @@ Things to know about the embedded Tor (`mode: embedded`):
   context within the same JVM (e.g. Spring DevTools, cached test contexts) with other onion services,
   e.g. another `server.port`, requires another working directory.
 - Tor forwards onion service traffic to `127.0.0.1`: the web server must listen on `127.0.0.1` or on all interfaces.
-- If Tor cannot connect to any relay within 30 seconds, it is restarted to try other relays (within `startup-timeout`).
+- If Tor has not started to download the network directory (bootstrapped 30%) within 60 seconds, e.g. because
+  relays do not answer, it is restarted to try other relays (within `startup-timeout`).
 
 To use a Tor instance that is managed outside your application (no hidden service is published in this mode):
 ```yaml

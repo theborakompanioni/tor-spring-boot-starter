@@ -191,22 +191,30 @@ class EmbeddedTorClientTest {
         assertThat(tor.restarts, is(empty()));
     }
 
-    @Test
-    void itShouldRestartTorThatDoesNotConnectToAnyRelay() throws InterruptedException, TimeoutException {
-        // stuck "connecting to a relay" until restarted, then ready within seconds
-        FakeTor tor = new FakeTor(_ -> 5);
+    @ParameterizedTest
+    @ValueSource(ints = {
+            0, // starting
+            5, // connecting to a relay
+            14, // handshaking with a relay
+            29 // last progress before downloading the network directory
+    })
+    void itShouldRestartTorThatDoesNotStartToDownloadTheNetworkDirectory(int stuckAt)
+            throws InterruptedException, TimeoutException {
+        // stuck until restarted, then ready within seconds
+        FakeTor tor = new FakeTor(_ -> stuckAt);
         tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
         EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
 
-        assertThat(tor.restarts, hasSize(1));
-        assertThat(tor.restarts.getFirst(), is(30 * SECOND));
+        assertThat(tor.restarts, contains(60 * SECOND));
     }
 
-    @Test
-    void itShouldNotRestartTorThatIsConnectedButSlow() throws InterruptedException, TimeoutException {
-        // connected to a relay, still downloading the network directory after a minute
-        FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : 45).readyAt(100 * SECOND);
+    @ParameterizedTest
+    @ValueSource(ints = {30, 45, 80})
+    void itShouldNotRestartTorThatIsDownloadingTheNetworkDirectory(int progress)
+            throws InterruptedException, TimeoutException {
+        // downloading the network directory (or building circuits) for longer than a minute, e.g. on a slow network
+        FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : progress).readyAt(100 * SECOND);
 
         EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
 
@@ -217,9 +225,9 @@ class EmbeddedTorClientTest {
     void itShouldRestartRepeatedlyUntilTheDeadline() {
         FakeTor tor = new FakeTor(_ -> 5);
 
-        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 100 * SECOND, tor));
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 200 * SECOND, tor));
 
-        assertThat(tor.restarts, contains(30 * SECOND, 60 * SECOND, 90 * SECOND));
+        assertThat(tor.restarts, contains(60 * SECOND, 120 * SECOND, 180 * SECOND));
     }
 
     @Test
