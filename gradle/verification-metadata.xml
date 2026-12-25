@@ -8,25 +8,7 @@
          <trust file=".*-sources[.]jar" regex="true"/>
       </trusted-artifacts>
       <ignored-keys>
-         <ignored-key id="056ACA74D46000BF" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="134A8CD6A0239B74" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="23738DFD7C40DE43" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="2E55C136C4729D19" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="340B090F727518D8" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="36D4E9618F3ADAB5" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="530AA5F25C25011F" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="54A43F3254868410" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="734AEF3D43509290" reason="Key couldn't be downloaded from any key server"/>
          <ignored-key id="74DAFDFD6DAE2441" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="76E0008D166740A8" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="A500607F1E9C0457" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="AC107B386692DADD" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="AE5A7FB608A0221C" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="BAC30622339994C4" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="CCC55C5167419ADB" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="D9C565AA72BA2FDD" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="E126833F9CF64915" reason="Key couldn't be downloaded from any key server"/>
-         <ignored-key id="EE5F0C3805A24B16" reason="Key couldn't be downloaded from any key server"/>
       </ignored-keys>
       <trusted-keys>
          <trusted-key id="015479E1055341431B4545AB72475FD306B9CAB7">
@@ -53,6 +35,7 @@
             <trusting group="com.puppycrawl.tools" name="checkstyle" version="13.4.0"/>
             <trusting group="com.puppycrawl.tools" name="checkstyle" version="14.0.0"/>
             <trusting group="com.puppycrawl.tools" name="checkstyle" version="14.1.0"/>
+            <trusting group="com.puppycrawl.tools" name="checkstyle" version="14.5.0"/>
          </trusted-key>
          <trusted-key id="077E8893A6DCC33DD4A4D5B256E73BA9A0B592D0" group="^org[.]apache[.]logging($|([.].*))" regex="true"/>
          <trusted-key id="0785B3EFF60B1B1BEA94E0BB7C25280EAE63EBE5" group="^org[.]apache[.]httpcomponents($|([.].*))" regex="true"/>
@@ -149,6 +132,7 @@
             <trusting group="org.yaml" name="snakeyaml" version="2.4"/>
             <trusting group="org.yaml" name="snakeyaml" version="2.5"/>
             <trusting group="org.yaml" name="snakeyaml" version="2.6"/>
+            <trusting group="org.yaml" name="snakeyaml" version="2.7"/>
          </trusted-key>
          <trusted-key id="3262A061C42FC4C7BBB5C25C1CF0293FA53CA458" group="org.apache.tomcat.embed"/>
          <trusted-key id="33FD4BFD33554634053D73C0C2148900BCD3C2AF" group="org.jetbrains" name="annotations" version="23.0.0"/>
@@ -182,6 +166,7 @@
             <trusting group="com.jayway.jsonpath" name="json-path" version="2.7.0"/>
             <trusting group="com.jayway.jsonpath" name="json-path" version="2.8.0"/>
             <trusting group="com.jayway.jsonpath" name="json-path" version="2.9.0"/>
+            <trusting group="com.jayway.jsonpath" name="json-path" version="3.0.0"/>
          </trusted-key>
          <trusted-key id="44FBDBBC1A00FE414F1C1873586654072EAD6677" group="org.sonatype.oss" name="oss-parent" version="9"/>
          <trusted-key id="47063E8BA7A6450E4A52E7AE466CAED6E0747D50" group="net.java.dev.jna" name="platform" version="3.4.0"/>
@@ -380,6 +365,7 @@
             <trusting group="org.projectlombok" name="lombok" version="1.18.42"/>
             <trusting group="org.projectlombok" name="lombok" version="1.18.44"/>
             <trusting group="org.projectlombok" name="lombok" version="1.18.46"/>
+            <trusting group="org.projectlombok" name="lombok" version="1.18.48"/>
          </trusted-key>
          <trusted-key id="D54A395B5CF3F86EB45F6E426B1B008864323B92" group="org.antlr"/>
          <trusted-key id="D6F1BC78607808EC8E9F69437A8860944FAD5F62" group="org.apache.commons" name="commons-parent" version="34"/>
@@ -425,7 +411,9 @@
          </trusted-key>
          <trusted-key id="F4DD59C90148BDC52BEB90A4530AA5F25C25011F">
             <trusting group="commons-codec"/>
+            <trusting group="commons-io"/>
             <trusting group="commons-logging"/>
+            <trusting group="org.apache.bcel"/>
             <trusting group="org.apache.bcel" name="bcel" version="6.12.0"/>
             <trusting group="org.apache.commons"/>
          </trusted-key>
@@ -659,6 +647,11 @@
          <artifact name="grpc-bom-1.83.1.pom">
             <pgp value="B02335AA54CCF21E52BBF9ABD9C565AA72BA2FDD"/>
             <sha256 value="58cc1c0c0e6dc3aa28a6b8f6c8cc1cbdbdc47843cfba282d07f694c2b1af4f8b" origin="Generated by Gradle" reason="A key couldn't be downloaded"/>
+         </artifact>
+      </component>
+      <component group="io.grpc" name="grpc-bom" version="1.84.1">
+         <artifact name="grpc-bom-1.84.1.pom">
+            <pgp value="B02335AA54CCF21E52BBF9ABD9C565AA72BA2FDD"/>
          </artifact>
       </component>
       <component group="io.netty" name="netty-bom" version="4.1.108.Final">
@@ -991,6 +984,11 @@
             <pgp value="C8FFDCEEEEFACB320FB87B6587A7F75A6A8BA5FC"/>
          </artifact>
       </component>
+      <component group="org.apache.activemq" name="activemq-bom" version="6.3.3">
+         <artifact name="activemq-bom-6.3.3.pom">
+            <pgp value="1AA8CF92D409A73393D0B736BFF2EE42C8282E76"/>
+         </artifact>
+      </component>
       <component group="org.apache.activemq" name="artemis-bom" version="2.33.0">
          <artifact name="artemis-bom-2.33.0.pom">
             <sha256 value="02c0fea0e8e6ab94663b42eff3b71613be2b941c54a0aad8f5d07c13720242f2" origin="Generated by Gradle"/>
@@ -1042,6 +1040,11 @@
       <component group="org.apache.cassandra" name="java-driver-bom" version="4.19.3">
          <artifact name="java-driver-bom-4.19.3.pom">
             <pgp value="F43BD1DCA7D5F5AFF5BBEC1EA4B9C195907CB45B"/>
+         </artifact>
+      </component>
+      <component group="org.apache.cassandra" name="java-driver-bom" version="4.19.4">
+         <artifact name="java-driver-bom-4.19.4.pom">
+            <pgp value="498AAC354AA5CB36FAAB7608B6E83A2D2E447E56"/>
          </artifact>
       </component>
       <component group="org.apache.commons" name="commons-parent" version="54">
@@ -1133,6 +1136,11 @@
             <pgp value="C663D2F64DA2CA09DB28D9ABD3FA67D522C55256"/>
          </artifact>
       </component>
+      <component group="org.apache.pulsar" name="pulsar-bom" version="4.2.5">
+         <artifact name="pulsar-bom-4.2.5.pom">
+            <pgp value="C663D2F64DA2CA09DB28D9ABD3FA67D522C55256"/>
+         </artifact>
+      </component>
       <component group="org.apache.pulsar" name="pulsar-client-reactive-bom" version="0.6.0">
          <artifact name="pulsar-client-reactive-bom-0.6.0.module">
             <sha256 value="3d94813a84bcfff148f35e116987e8f30fcc5002134eb32f5430e96b4dc05ff9" origin="Generated by Gradle" reason="A key couldn't be downloaded"/>
@@ -1203,6 +1211,11 @@
             <sha256 value="825379934a1cf29249f349f2d18adaf79a7b2cb2dbe231518974e1ee70941c17" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="org.eclipse.ee4j" name="project" version="2.0.5">
+         <artifact name="project-2.0.5.pom">
+            <pgp value="AA70C7C433D501636392EC02153E7A3C2B4E5118"/>
+         </artifact>
+      </component>
       <component group="org.eclipse.jetty.ee10" name="jetty-ee10-bom" version="12.0.14">
          <artifact name="jetty-ee10-bom-12.0.14.pom">
             <pgp value="5989BAF76217B843D66BE55B2D0E1FB8FE4B68B4"/>
@@ -1238,6 +1251,11 @@
             <pgp value="0B743A794876D3C78AB542A118D239B1CBCD2236"/>
          </artifact>
       </component>
+      <component group="org.glassfish.jersey" name="jersey-bom" version="4.0.3">
+         <artifact name="jersey-bom-4.0.3.pom">
+            <pgp value="0B743A794876D3C78AB542A118D239B1CBCD2236"/>
+         </artifact>
+      </component>
       <component group="org.jboss" name="jboss-parent" version="43">
          <artifact name="jboss-parent-43.pom">
             <sha256 value="3c3ade76fb883acdb9a8a03355d1df4066ffb9c8c78f09b219e9c0fc2a3f4317" origin="Generated by Gradle" reason="Artifact is not signed"/>
@@ -1265,6 +1283,11 @@
       </component>
       <component group="org.jooq" name="jooq-bom" version="3.19.31">
          <artifact name="jooq-bom-3.19.31.pom">
+            <pgp value="7C7271B83AAE727A2941690666F8E4860BF74983"/>
+         </artifact>
+      </component>
+      <component group="org.jooq" name="jooq-bom" version="3.21.10">
+         <artifact name="jooq-bom-3.21.10.pom">
             <pgp value="7C7271B83AAE727A2941690666F8E4860BF74983"/>
          </artifact>
       </component>
@@ -1737,6 +1760,11 @@
             <sha256 value="18d279b034d532c63f54ceb61867a68dd590f2ba15ba3f0d649030f7f20927fb" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="org.mongodb" name="mongodb-driver-bom" version="5.13.0">
+         <artifact name="mongodb-driver-bom-5.13.0.pom">
+            <pgp value="1A75005E142192223D6A7C3B76E0008D166740A8"/>
+         </artifact>
+      </component>
       <component group="org.mongodb" name="mongodb-driver-bom" version="5.5.2">
          <artifact name="mongodb-driver-bom-5.5.2.pom">
             <sha256 value="2594a63fe299b231c2c1b23fd8ea8dcba6a57bc1fe18d544b1966d69ec9294fa" origin="Generated by Gradle"/>
@@ -1844,6 +1872,11 @@
       </component>
       <component group="org.seleniumhq.selenium" name="selenium-bom" version="4.43.0">
          <artifact name="selenium-bom-4.43.0.pom">
+            <pgp value="328B1E61822CF53DB1EA7C47F461A32102C936BB"/>
+         </artifact>
+      </component>
+      <component group="org.seleniumhq.selenium" name="selenium-bom" version="4.51.0">
+         <artifact name="selenium-bom-4.51.0.pom">
             <pgp value="328B1E61822CF53DB1EA7C47F461A32102C936BB"/>
          </artifact>
       </component>

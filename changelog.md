@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Note:** if you relied on the millisecond interpretation, specify the unit explicitly (e.g. `500ms`).
 
 ### Changed
+- upgrade: update spring-boot from v4.1.1 to v4.2.1
+- upgrade: update guava from v33.7.1 to v33.8.0
 - **breaking:** replace [netlayer](https://github.com/bisq-network/netlayer), which is archived, with
   [kmp-tor](https://github.com/05nelsonm/kmp-tor) for the embedded Tor (`mode: embedded`, the default).
   Tor binaries are now resolved from Maven Central, the JitPack repository is no longer needed.
