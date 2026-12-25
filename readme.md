@@ -124,7 +124,7 @@ Existing (e.g. pooled keep-alive) connections keep their circuits.
 ## Development
 
 ### Requirements
-- java >=21
+- java >=25
 
 ### Build
 ```shell script
