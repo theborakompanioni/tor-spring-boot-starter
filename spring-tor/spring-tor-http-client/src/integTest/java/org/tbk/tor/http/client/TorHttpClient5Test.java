@@ -79,6 +79,20 @@ class TorHttpClient5Test {
     }
 
     @Test
+    void testIsolatedClientWithTor() throws IOException {
+        try (CloseableHttpClient isolatedClient = SimpleTorHttpClient5Builder.tor(this.torClient, "isolated-identity").build()) {
+            for (URI url : List.of(CHECK_TOR_API_URL_HTTP, CHECK_TOR_API_URL_HTTPS)) {
+                String body = isolatedClient.execute(new HttpGet(url), new BasicHttpClientResponseHandler());
+
+                assertThat(body, containsString("\"IsTor\":true"));
+            }
+
+            String onionBody = isolatedClient.execute(new HttpGet(ONION_URL), new BasicHttpClientResponseHandler());
+            assertThat(onionBody, containsString("onion.torproject.org"));
+        }
+    }
+
+    @Test
     void testOnionWithoutTor() {
         HttpGet req = new HttpGet(ONION_URL);
 

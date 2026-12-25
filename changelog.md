@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - add module `spring-tor-embedded` with `EmbeddedTorClient`, a `TorClient` that runs Tor via
   [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported)
 - add `ExternalTorClient`, a `TorClient` for a Tor instance managed outside the application (e.g. a sidecar container)
+- add stream isolation: `SimpleTorHttpClientBuilder.tor(torClient, isolationKey)` and
+  `SimpleTorHttpClient5Builder.tor(torClient, isolationKey)` create http clients whose connections Tor puts on
+  circuits separate from other isolation keys. `Socks5Socket` provides the same for plain sockets.
+- add `EmbeddedTorClient#newIdentity()` to switch new connections to new circuits (Tor's `SIGNAL NEWNYM`)
 
 ### Fixed
 - fix: `Onion-Location` header pointed to the wrong port for hidden services with a non-default virtual port

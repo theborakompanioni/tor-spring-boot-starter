@@ -7,8 +7,10 @@ import io.matthewnelson.kmp.tor.runtime.RuntimeEvent;
 import io.matthewnelson.kmp.tor.runtime.TorRuntime;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorOption;
+import io.matthewnelson.kmp.tor.runtime.core.ctrl.TorCmd;
 import io.matthewnelson.kmp.tor.runtime.core.net.IPSocketAddress;
 import io.matthewnelson.kmp.tor.runtime.core.net.Port;
+import io.matthewnelson.kmp.tor.runtime.core.util.TorCmdUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
@@ -139,6 +141,31 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             return new InetSocketAddress(InetAddress.getByAddress(socks.address.address()), socks.port.value);
         } catch (UnknownHostException e) {
             throw new IllegalStateException("Tor SOCKS proxy has an invalid address: " + socks, e);
+        }
+    }
+
+    /**
+     * Asks Tor to use new circuits for new connections (Tor's {@code SIGNAL NEWNYM}), so that they cannot be linked
+     * to earlier connections by their circuits.
+     *
+     * <p>Existing connections, e.g. pooled keep-alive connections of an HTTP client, keep their circuits:
+     * close them (or the client) to make use of the new circuits. Tor rate-limits this signal to once every
+     * 10 seconds; a request within that time is delayed by Tor.
+     *
+     * <p>For identities that are independent of each other, prefer stream isolation via SOCKS credentials,
+     * see {@link org.tbk.tor.socks.Socks5Socket#isolated(InetSocketAddress, String)}: it does not affect other
+     * connections of the application and is not rate-limited.
+     *
+     * @throws IllegalStateException if Tor is not running or the signal could not be sent
+     */
+    public void newIdentity() {
+        try {
+            TorCmdUtil.executeSync(runtime, TorCmd.Signal.NewNym.INSTANCE);
+        } catch (Throwable e) {
+            if (isInterruption(e)) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("Could not request a new identity from Tor", e);
         }
     }
 

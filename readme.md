@@ -39,6 +39,7 @@ org.tbk.tor:
 
 - [Install](#install)
 - [Example](#example)  
+- [Stream Isolation](#stream-isolation)
 - [Development](#development)
 - [Contributing](#contributing)
 - [Resources](#resources)
@@ -90,6 +91,25 @@ Example output (2021-01-21):
 2021-01-21 01:23:33.608  INFO [...] : run: curl --verbose --proxy socks5h://localhost:9050 http://<your_onion_url>.onion:80/index.html -v
 2021-01-21 01:23:33.608  INFO [...] : =================================================
 ```
+
+## Stream Isolation
+
+By default, requests share Tor circuits: an observer of a circuit (e.g. the exit relay) can link them.
+To separate identities, e.g. per user or per remote service, create an http client with an isolation key.
+Tor uses different circuits (and most likely different exit relays) for different keys:
+```java
+CloseableHttpClient alice = SimpleTorHttpClient5Builder.tor(torClient, "alice").build();
+CloseableHttpClient bob = SimpleTorHttpClient5Builder.tor(torClient, "bob").build();
+```
+`SimpleTorHttpClientBuilder.tor(torClient, isolationKey)` does the same for Apache HttpClient 4,
+`Socks5Socket.isolated(socksAddress, isolationKey)` for plain sockets.
+The key is sent to Tor as SOCKS username (Tor's `IsolateSOCKSAuth`, enabled by default): it is not a secret.
+
+To switch all new connections to new circuits, request a new identity from the embedded Tor:
+```java
+embeddedTorClient.newIdentity(); // Tor's "SIGNAL NEWNYM", rate-limited by Tor to once every 10 seconds
+```
+Existing (e.g. pooled keep-alive) connections keep their circuits.
 
 ## Development
 

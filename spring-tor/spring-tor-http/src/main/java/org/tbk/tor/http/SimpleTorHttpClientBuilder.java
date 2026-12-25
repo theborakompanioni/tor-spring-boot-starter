@@ -16,6 +16,7 @@ import org.apache.http.protocol.HttpContext;
 import org.apache.http.protocol.HttpCoreContext;
 import org.apache.http.ssl.SSLContexts;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.socks.Socks5Socket;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLContext;
@@ -38,11 +39,37 @@ public final class SimpleTorHttpClientBuilder {
         return custom(new Proxy(Proxy.Type.SOCKS, torClient.getSocksAddress()));
     }
 
+    /**
+     * Creates an {@link HttpClientBuilder} that routes all traffic through Tor, isolated from traffic with other
+     * isolation keys: Tor uses different circuits (and most likely different exit relays) for different keys.
+     *
+     * <p>All connections of the built client share the given key. Use a client per identity, e.g. per user
+     * or per remote service, to prevent that their requests can be linked by observing a common circuit.
+     *
+     * <p>Requires {@code IsolateSOCKSAuth} on Tor's SOCKS port, which is enabled by default.
+     * The key is sent to Tor as SOCKS username: it is not a secret, do not use sensitive data.
+     *
+     * @param torClient    the Tor client
+     * @param isolationKey the isolation key, 1 to 255 bytes in UTF-8
+     * @return an {@link HttpClientBuilder} pre-configured for Tor
+     */
+    public static HttpClientBuilder tor(TorClient torClient, String isolationKey) {
+        Socks5Socket.requireValidIsolationKey(isolationKey);
+        InetSocketAddress socksAddress = torClient.getSocksAddress();
+
+        return custom(context -> Socks5Socket.isolated(socksAddress, isolationKey));
+    }
+
     public static HttpClientBuilder custom(Proxy proxy) {
+        requireNonNull(proxy);
+        return custom(context -> createSocket(context, proxy));
+    }
+
+    private static HttpClientBuilder custom(SocketSupplier socketSupplier) {
         DefaultHostnameVerifier defaultHostnameVerifier = new DefaultHostnameVerifier();
         SSLContext sslContext = SSLContexts.createSystemDefault();
-        ProxySelectorSslConnectionSocketFactory sslSocketFactory = new ProxySelectorSslConnectionSocketFactory(proxy, sslContext, defaultHostnameVerifier);
-        ProxySelectorPlainConnectionSocketFactory plainSocketFactory = new ProxySelectorPlainConnectionSocketFactory(proxy);
+        ProxySelectorSslConnectionSocketFactory sslSocketFactory = new ProxySelectorSslConnectionSocketFactory(socketSupplier, sslContext, defaultHostnameVerifier);
+        ProxySelectorPlainConnectionSocketFactory plainSocketFactory = new ProxySelectorPlainConnectionSocketFactory(socketSupplier);
 
         Registry<ConnectionSocketFactory> reg = RegistryBuilder.<ConnectionSocketFactory>create()
                 .register("http", plainSocketFactory)
@@ -66,6 +93,11 @@ public final class SimpleTorHttpClientBuilder {
         return new Socket(proxy);
     }
 
+    @FunctionalInterface
+    private interface SocketSupplier {
+        Socket createSocket(HttpContext context);
+    }
+
     /*
      * It is very difficult to say to an Apache HTTP client to "not use my DNS servers while connecting through a proxy".
      *
@@ -73,15 +105,15 @@ public final class SimpleTorHttpClientBuilder {
      * https://stackoverflow.com/questions/22937983/how-to-use-socks-5-proxy-with-apache-http-client-4/25203021#25203021
      */
     private static final class ProxySelectorPlainConnectionSocketFactory implements ConnectionSocketFactory {
-        private final Proxy proxy;
+        private final SocketSupplier socketSupplier;
 
-        ProxySelectorPlainConnectionSocketFactory(Proxy proxy) {
-            this.proxy = requireNonNull(proxy);
+        ProxySelectorPlainConnectionSocketFactory(SocketSupplier socketSupplier) {
+            this.socketSupplier = requireNonNull(socketSupplier);
         }
 
         @Override
         public Socket createSocket(HttpContext context) {
-            return SimpleTorHttpClientBuilder.createSocket(context, this.proxy);
+            return socketSupplier.createSocket(context);
         }
 
         @Override
@@ -93,18 +125,18 @@ public final class SimpleTorHttpClientBuilder {
     }
 
     private static final class ProxySelectorSslConnectionSocketFactory extends SSLConnectionSocketFactory {
-        private final Proxy proxy;
+        private final SocketSupplier socketSupplier;
 
-        ProxySelectorSslConnectionSocketFactory(Proxy proxy,
+        ProxySelectorSslConnectionSocketFactory(SocketSupplier socketSupplier,
                                                 SSLContext sslContext,
                                                 HostnameVerifier hostnameVerifier) {
             super(sslContext, hostnameVerifier);
-            this.proxy = requireNonNull(proxy);
+            this.socketSupplier = requireNonNull(socketSupplier);
         }
 
         @Override
         public Socket createSocket(HttpContext context) {
-            return SimpleTorHttpClientBuilder.createSocket(context, this.proxy);
+            return socketSupplier.createSocket(context);
         }
 
         @Override

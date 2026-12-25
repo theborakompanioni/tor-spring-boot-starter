@@ -9,5 +9,6 @@ dependencies {
 
     api libs.httpclient4
 
+    testImplementation testFixtures(project(':spring-tor:spring-tor-core'))
     integTestImplementation project(':spring-tor:spring-tor-embedded')
 }
