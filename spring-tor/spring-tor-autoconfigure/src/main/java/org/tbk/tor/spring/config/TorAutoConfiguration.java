@@ -1,18 +1,16 @@
 package org.tbk.tor.spring.config;
 
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.Maps;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.extern.slf4j.Slf4j;
 import org.berndpruenster.netlayer.tor.NativeTor;
 import org.berndpruenster.netlayer.tor.Tor;
 import org.berndpruenster.netlayer.tor.Torrc;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.tbk.tor.NativeTorFactory;
 import org.tbk.tor.TorFactory;
 import org.tbk.tor.hs.DefaultTorHiddenServiceSocketFactory;
@@ -23,13 +21,11 @@ import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNull;
 
 @Slf4j
-@Configuration
+@AutoConfiguration
 @EnableConfigurationProperties(TorAutoConfigProperties.class)
 @ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
 public class TorAutoConfiguration {
@@ -44,21 +40,16 @@ public class TorAutoConfiguration {
     @ConditionalOnBean(HiddenServiceDefinition.class)
     @ConditionalOnMissingBean
     public Torrc torrcWithHiddenServiceDefinitions(List<HiddenServiceDefinition> hiddenServices) throws IOException {
-        LinkedHashMap<String, String> torrcEntries = Maps.newLinkedHashMap();
+        LinkedHashMap<String, String> torrcEntries = new LinkedHashMap<>();
 
-        torrcEntries.putAll(createTorrcEntriesFromProperties(this.properties));
+        // torrc entries are stored in a map, hence only the last hidden service definition takes effect.
+        // multiple hidden services are not supported till netlayer supports it (see netlayer#13).
+        hiddenServices.forEach(it -> {
+            String hiddenServicePort = String.format("%d %s:%d", it.getVirtualPort(), it.getHost(), it.getPort());
 
-        List<ImmutableMap<String, String>> torrcEntriesFromBeans = hiddenServices.stream()
-                .map(it -> {
-                    String hiddenServicePort = String.format("%d %s:%d", it.getVirtualPort(), it.getHost(), it.getPort());
-
-                    return ImmutableMap.<String, String>builder()
-                            .put("HiddenServiceDir", it.getDirectory().getAbsolutePath())
-                            .put("HiddenServicePort", hiddenServicePort)
-                            .build();
-                }).collect(Collectors.toList());
-
-        torrcEntriesFromBeans.forEach(torrcEntries::putAll);
+            torrcEntries.put("HiddenServiceDir", it.getDirectory().getAbsolutePath());
+            torrcEntries.put("HiddenServicePort", hiddenServicePort);
+        });
 
         return new Torrc(torrcEntries);
     }
@@ -66,11 +57,7 @@ public class TorAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public Torrc torrc() throws IOException {
-        LinkedHashMap<String, String> torrcEntries = Maps.newLinkedHashMap();
-
-        torrcEntries.putAll(createTorrcEntriesFromProperties(this.properties));
-
-        return new Torrc(torrcEntries);
+        return new Torrc(new LinkedHashMap<>());
     }
 
     @Bean
@@ -100,10 +87,5 @@ public class TorAutoConfiguration {
     @ConditionalOnMissingBean
     public TorHiddenServiceSocketFactory torHiddenServiceSocketFactory(Tor tor) {
         return new DefaultTorHiddenServiceSocketFactory(tor);
-    }
-
-    private Map<String, String> createTorrcEntriesFromProperties(TorAutoConfigProperties props) {
-        return ImmutableMap.<String, String>builder()
-                .build();
     }
 }

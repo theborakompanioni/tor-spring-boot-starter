@@ -9,7 +9,7 @@ import org.berndpruenster.netlayer.tor.TorCtlException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.actuate.autoconfigure.info.ConditionalOnEnabledInfoContributor;
 import org.springframework.boot.actuate.info.InfoContributor;
-import org.springframework.boot.autoconfigure.AutoConfigureAfter;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.*;
 import org.springframework.boot.health.autoconfigure.contributor.CompositeHealthContributorConfiguration;
 import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEnabledHealthIndicator;
@@ -23,29 +23,23 @@ import org.tbk.tor.spring.actuate.health.HiddenServiceSocketHealthIndicator;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
-@Configuration(proxyBeanMethods = false)
+@AutoConfiguration(after = {
+        TorHiddenServiceAutoConfiguration.class,
+        TorAutoConfiguration.class,
+        TorHttpClientAutoConfiguration.class
+})
 @ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnClass({
         HealthContributor.class,
         HiddenServiceDefinition.class
-})
-@AutoConfigureAfter({
-        TorHiddenServiceAutoConfiguration.class,
-        TorAutoConfiguration.class,
-        TorHttpClientAutoConfiguration.class
 })
 public class TorHealthContributorAutoConfiguration {
 
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnBean(HiddenServiceDefinition.class)
     @ConditionalOnEnabledHealthIndicator("hiddenService")
-    @AutoConfigureAfter({
-            TorHiddenServiceAutoConfiguration.class,
-            TorHttpClientAutoConfiguration.class
-    })
     // cannot be an inner static class - would not be picked up by spring correctly
     public class TorHiddenServiceHealthContributorAutoConfiguration extends
             CompositeHealthContributorConfiguration<HiddenServiceHealthIndicator, HiddenServiceDefinition> {
@@ -69,9 +63,6 @@ public class TorHealthContributorAutoConfiguration {
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnEnabledHealthIndicator("hiddenServiceSocket")
     @ConditionalOnBean(HiddenServiceSocket.class)
-    @AutoConfigureAfter({
-            TorAutoConfiguration.class
-    })
     public class TorHiddenServiceSocketHealthContributorAutoConfiguration extends
             CompositeHealthContributorConfiguration<HiddenServiceSocketHealthIndicator, HiddenServiceSocket> {
 
@@ -95,24 +86,18 @@ public class TorHealthContributorAutoConfiguration {
     @ConditionalOnMissingBean(name = "torInfoContributor")
     public InfoContributor torInfoContributor(Tor tor) {
         return builder -> {
-            Optional<Socks5Proxy> proxyOrEmpty = Optional.of(tor).map(it -> {
-                try {
-                    return tor.getProxy("localhost");
-                } catch (TorCtlException e) {
-                    return null;
-                }
-            });
+            ImmutableMap.Builder<String, Object> detailBuilder = ImmutableMap.builder();
 
-            ImmutableMap.Builder<String, Object> detailBuilder = ImmutableMap.<String, Object>builder()
-                    .put("proxy_available", proxyOrEmpty.isPresent());
+            try {
+                Socks5Proxy proxy = tor.getProxy("localhost");
+                detailBuilder.put("proxy_available", true)
+                        .put("proxy_port", proxy.getPort())
+                        .put("proxy_address", proxy.getInetAddress());
+            } catch (TorCtlException e) {
+                detailBuilder.put("proxy_available", false);
+            }
 
-            proxyOrEmpty.ifPresent(it -> {
-                detailBuilder.put("proxy_port", it.getPort());
-                detailBuilder.put("proxy_address", it.getInetAddress());
-            });
-
-            builder.withDetail("tor", detailBuilder
-                    .build());
+            builder.withDetail("tor", detailBuilder.build());
         };
     }
 

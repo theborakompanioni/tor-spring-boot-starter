@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The port is now omitted only if it is the default HTTP port (80) of the onion URL.
 - fix: `HiddenServiceProperties` validated the `directory` instead of the `host` for whitespaces
 
+### Changed
+- refactor: use `@AutoConfiguration` for all auto-configuration classes (ordering via `before`/`after`, no bean method proxying)
+
+### Removed
+- remove `TorHiddenServiceAutoConfiguration.ManagementApplicationHiddenServicePublishAutoConfiguration`,
+  which was non-functional and only active with a dedicated "disabled" profile
+
 ## [0.12.0] - 2026-08-26
 ### Changed
 - upgrade: update spring-boot from v4.0.1 to v4.1.1
