@@ -106,7 +106,7 @@ class EmbeddedTorClientTest {
         Duration timeout = Duration.ofSeconds(1);
 
         try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-             var ignored = channel.lock()) {
+             var _ = channel.lock()) {
             IllegalStateException e = assertThrows(IllegalStateException.class,
                     () -> EmbeddedTorClient.start(workingDirectory, List.of(), timeout));
 
@@ -123,7 +123,7 @@ class EmbeddedTorClientTest {
         List<HiddenServiceDefinition> servicesB = List.of();
 
         try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-             var ignored = channel.lock()) {
+             var _ = channel.lock()) {
             assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.start(workingDirectory, servicesA, timeout));
 
             // tor has not run in this working directory, hence it may still be used with other onion services
@@ -173,7 +173,7 @@ class EmbeddedTorClientTest {
 
         public static void main(String[] args) throws IOException {
             try (FileChannel channel = FileChannel.open(Path.of(args[0]), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                 var ignored = channel.lock();
+                 var _ = channel.lock();
                  OutputStream signal = new FileOutputStream(FileDescriptor.out)) {
                 signal.write((LOCKED + "\n").getBytes(StandardCharsets.UTF_8));
                 signal.flush();
@@ -184,7 +184,7 @@ class EmbeddedTorClientTest {
 
     @Test
     void itShouldNotRestartTorThatIsReady() throws InterruptedException, TimeoutException {
-        FakeTor tor = new FakeTor(now -> 100).readyAt(0);
+        FakeTor tor = new FakeTor(_ -> 100).readyAt(0);
 
         EmbeddedTorClient.awaitReady(tor, 60 * SECOND, tor);
 
@@ -194,8 +194,8 @@ class EmbeddedTorClientTest {
     @Test
     void itShouldRestartTorThatDoesNotConnectToAnyRelay() throws InterruptedException, TimeoutException {
         // stuck "connecting to a relay" until restarted, then ready within seconds
-        FakeTor tor = new FakeTor(now -> 5);
-        tor.onRestart = () -> tor.progressing(now -> 100).readyAt(tor.now + 5 * SECOND);
+        FakeTor tor = new FakeTor(_ -> 5);
+        tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
         EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
 
@@ -215,7 +215,7 @@ class EmbeddedTorClientTest {
 
     @Test
     void itShouldRestartRepeatedlyUntilTheDeadline() {
-        FakeTor tor = new FakeTor(now -> 5);
+        FakeTor tor = new FakeTor(_ -> 5);
 
         assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 100 * SECOND, tor));
 
@@ -224,7 +224,7 @@ class EmbeddedTorClientTest {
 
     @Test
     void itShouldTimeOutWithoutRestartIfDeadlineHasPassed() {
-        FakeTor tor = new FakeTor(now -> 0);
+        FakeTor tor = new FakeTor(_ -> 0);
 
         assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 0, tor));
 

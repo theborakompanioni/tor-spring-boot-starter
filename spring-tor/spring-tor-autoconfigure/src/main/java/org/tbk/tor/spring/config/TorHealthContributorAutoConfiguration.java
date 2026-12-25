@@ -71,7 +71,7 @@ public class TorHealthContributorAutoConfiguration {
                         .put("proxy_port", socksAddress.getPort())
                         // the host string: the address is null if the host of an external tor is not resolved yet
                         .put("proxy_address", socksAddress.getHostString());
-            } catch (IllegalStateException e) {
+            } catch (IllegalStateException _) {
                 detailBuilder.put("proxy_available", false);
             }
 

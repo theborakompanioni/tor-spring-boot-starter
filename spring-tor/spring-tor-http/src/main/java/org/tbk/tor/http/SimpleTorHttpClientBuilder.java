@@ -57,7 +57,7 @@ public final class SimpleTorHttpClientBuilder {
         Socks5Socket.requireValidIsolationKey(isolationKey);
         InetSocketAddress socksAddress = torClient.getSocksAddress();
 
-        return custom(context -> Socks5Socket.isolated(socksAddress, isolationKey));
+        return custom(_ -> Socks5Socket.isolated(socksAddress, isolationKey));
     }
 
     public static HttpClientBuilder custom(Proxy proxy) {

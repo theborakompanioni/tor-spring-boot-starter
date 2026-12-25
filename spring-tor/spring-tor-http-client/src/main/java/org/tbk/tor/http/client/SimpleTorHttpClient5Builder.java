@@ -56,7 +56,7 @@ public final class SimpleTorHttpClient5Builder {
                                                                             DnsResolver dnsResolver,
                                                                             TlsSocketStrategy tlsSocketStrategy) {
                 // the socket connects through the SOCKS proxy itself: no proxy is configured in the socket config
-                DetachedSocketFactory socketFactory = proxy -> Socks5Socket.isolated(socksAddress, isolationKey);
+                DetachedSocketFactory socketFactory = _ -> Socks5Socket.isolated(socksAddress, isolationKey);
                 return new DefaultHttpClientConnectionOperator(socketFactory, schemePortResolver, dnsResolver,
                         RegistryBuilder.<TlsSocketStrategy>create()
                                 .register(URIScheme.HTTPS.id, tlsSocketStrategy)

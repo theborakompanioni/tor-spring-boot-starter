@@ -65,7 +65,7 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
                         .build())
                 .build()) {
             body = client.execute(new HttpGet("https://check.torproject.org/api/ip"), new BasicHttpClientResponseHandler());
-        } catch (IOException e) {
+        } catch (IOException _) {
             return Optional.empty();
         }
         assertThat("request has been routed through tor: " + body, body.contains("\"IsTor\":true"), is(true));
@@ -85,7 +85,7 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
         for (int i = 0; i < 5; i++) {
             String identity = "stable-identity-" + i;
             Optional<String> first = exitAddress(identity);
-            Optional<String> second = first.flatMap(it -> exitAddress(identity));
+            Optional<String> second = first.flatMap(_ -> exitAddress(identity));
             if (first.isPresent() && first.equals(second)) {
                 return;
             }
@@ -119,7 +119,7 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
             }
             String identity = "renewed-identity-" + i;
             Optional<String> before = exitAddress(identity);
-            Optional<String> stillBefore = before.flatMap(it -> exitAddress(identity));
+            Optional<String> stillBefore = before.flatMap(_ -> exitAddress(identity));
             if (before.isEmpty() || !before.equals(stillBefore)) {
                 observed.add("inconclusive: " + before.orElse("failed") + " -> " + stillBefore.orElse("failed"));
                 continue;

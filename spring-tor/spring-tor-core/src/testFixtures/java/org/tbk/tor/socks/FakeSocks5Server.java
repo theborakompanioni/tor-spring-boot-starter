@@ -109,7 +109,7 @@ public final class FakeSocks5Server implements Closeable {
             try {
                 Socket socket = serverSocket.accept();
                 Thread.ofVirtual().start(() -> handle(socket));
-            } catch (IOException e) {
+            } catch (IOException _) {
                 // server socket has been closed
             }
         }
@@ -157,7 +157,7 @@ public final class FakeSocks5Server implements Closeable {
             }
 
             serveHttp(in, output, username == null ? "anonymous" : username);
-        } catch (IOException e) {
+        } catch (IOException _) {
             // client went away
         }
     }

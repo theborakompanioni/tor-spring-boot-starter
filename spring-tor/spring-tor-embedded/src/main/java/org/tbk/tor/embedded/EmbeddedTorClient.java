@@ -172,7 +172,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             throw new IllegalStateException("Could not request a new identity from Tor: the client has been closed");
         }
         CompletableFuture<Void> done = new CompletableFuture<>();
-        EnqueuedJob job = runtime.enqueue(TorCmd.Signal.NewNym.INSTANCE, done::completeExceptionally, reply -> done.complete(null));
+        EnqueuedJob job = runtime.enqueue(TorCmd.Signal.NewNym.INSTANCE, done::completeExceptionally, _ -> done.complete(null));
         try {
             done.get();
         } catch (InterruptedException e) {
@@ -240,7 +240,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     // kmp-tor's blocking variants consume the interrupt status of the calling thread: wait on an own future instead
     private CompletableFuture<Void> enqueue(Action action) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        runtime.enqueue(action, done::completeExceptionally, unit -> done.complete(null));
+        runtime.enqueue(action, done::completeExceptionally, _ -> done.complete(null));
         return done;
     }
 

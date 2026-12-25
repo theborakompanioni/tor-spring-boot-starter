@@ -107,7 +107,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX file system");
         File workingDirectory = workingDirectory("permissions-" + System.nanoTime());
 
-        try (EmbeddedTorClient ignored = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+        try (EmbeddedTorClient _ = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.toPath())), is("rwx------"));
         }
     }

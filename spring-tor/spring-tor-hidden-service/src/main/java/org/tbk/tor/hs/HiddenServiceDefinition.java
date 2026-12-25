@@ -51,7 +51,7 @@ public class HiddenServiceDefinition {
     public Optional<String> getVirtualHost() {
         try {
             return Optional.of(virtualHostSupplier.get());
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException _) {
             return Optional.empty();
         }
     }
@@ -59,7 +59,7 @@ public class HiddenServiceDefinition {
     public Optional<String> getVirtualHostUncached() {
         try {
             return Optional.of(getVirtualHostOrThrow());
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException _) {
             return Optional.empty();
         }
     }

@@ -59,13 +59,13 @@ public class TorExampleApplication {
     @Bean
     @Profile("!test")
     public ApplicationRunner applicationHiddenServiceInfoRunner() {
-        return args -> logHiddenServiceInfo(applicationHiddenServiceDefinition);
+        return _ -> logHiddenServiceInfo(applicationHiddenServiceDefinition);
     }
 
     @Bean
     @Profile("!test")
     public ApplicationRunner allOtherHiddenServicesInfoRunner(List<HiddenServiceDefinition> hiddenServices) {
-        return args -> hiddenServices.stream()
+        return _ -> hiddenServices.stream()
                 .filter(val -> val != applicationHiddenServiceDefinition)
                 .forEach(this::logHiddenServiceInfo);
     }
@@ -85,7 +85,7 @@ public class TorExampleApplication {
             log.info("-------------------------------------------------");
             try {
                 log.info("run: curl --verbose --proxy socks5h://localhost:{} {}/index.html -v", torClient.getSocksAddress().getPort(), url);
-            } catch (IllegalStateException e) {
+            } catch (IllegalStateException _) {
                 log.warn("Could not get tor proxy port");
             }
         });

@@ -122,7 +122,7 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
         String expectedHostname = new String(fixture("hostname"), StandardCharsets.UTF_8).trim();
 
         HiddenServiceDefinition hiddenService = hiddenService(hiddenServiceDirectory.toFile(), 21021);
-        try (EmbeddedTorClient ignored = EmbeddedTorClient.start(workingDirectory, List.of(hiddenService), STARTUP_TIMEOUT)) {
+        try (EmbeddedTorClient _ = EmbeddedTorClient.start(workingDirectory, List.of(hiddenService), STARTUP_TIMEOUT)) {
             assertThat("onion address is derived from the existing key",
                     hiddenService.getVirtualHostUncached().orElseThrow(), is(expectedHostname));
         }
