@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - add module `spring-tor-embedded` with `EmbeddedTorClient`, a `TorClient` that runs Tor via
-  [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported)
+  [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported).
+  It restarts Tor if it cannot connect to any relay within 30 seconds, and refuses to start in a working directory
+  that is in use by another process. The auto-configured `torClient` bean can be injected as `EmbeddedTorClient`.
 - add `ExternalTorClient`, a `TorClient` for a Tor instance managed outside the application (e.g. a sidecar container)
 - add stream isolation: `SimpleTorHttpClientBuilder.tor(torClient, isolationKey)` and
   `SimpleTorHttpClient5Builder.tor(torClient, isolationKey)` create http clients whose connections Tor puts on
@@ -33,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tor binaries are now resolved from Maven Central, the JitPack repository is no longer needed.
   Hidden service keys in the working directory are reused, so onion addresses stay the same.
   - all `HiddenServiceDefinition` beans are published (netlayer only published the last one)
-  - in embedded mode, hidden services must target the loopback (or wildcard) address
+  - in embedded mode, hidden services must target `127.0.0.1` (or a wildcard address): Tor forwards onion service
+    traffic to `127.0.0.1`, other addresses (e.g. `::1`, `127.0.0.2`) are rejected at startup
   - the `torClient` bean replaces the beans `nativeTor`, `nativeTorFactory`, `torrc` and `torrcWithHiddenServiceDefinitions`
 - add property `org.tbk.tor.mode` (`embedded` or `external`) and `org.tbk.tor.external.socks-host`/`socks-port`
   to use a Tor instance managed outside the application (the application is not published as hidden service in this mode)

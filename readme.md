@@ -26,6 +26,15 @@ org.tbk.tor:
   mode: embedded # `embedded` runs tor as child process, `external` connects to a running tor - default is `embedded`
 ```
 
+Things to know about the embedded Tor (`mode: embedded`):
+- A working directory can only be used by one running Tor at a time, also across processes, e.g. when an
+  application is started twice. Use separate working directories for multiple instances.
+- The onion services of a working directory are fixed for the lifetime of the JVM: restarting the application
+  context within the same JVM (e.g. Spring DevTools, cached test contexts) with other onion services,
+  e.g. another `server.port`, requires another working directory.
+- Tor forwards onion service traffic to `127.0.0.1`: the web server must listen on `127.0.0.1` or on all interfaces.
+- If Tor cannot connect to any relay within 30 seconds, it is restarted to try other relays (within `startup-timeout`).
+
 To use a Tor instance that is managed outside your application (no hidden service is published in this mode):
 ```yaml
 org.tbk.tor:
@@ -105,7 +114,8 @@ CloseableHttpClient bob = SimpleTorHttpClient5Builder.tor(torClient, "bob").buil
 `Socks5Socket.isolated(socksAddress, isolationKey)` for plain sockets.
 The key is sent to Tor as SOCKS username (Tor's `IsolateSOCKSAuth`, enabled by default): it is not a secret.
 
-To switch all new connections to new circuits, request a new identity from the embedded Tor:
+To switch all new connections to new circuits, request a new identity from the embedded Tor
+(the auto-configured bean can be injected as `EmbeddedTorClient`):
 ```java
 embeddedTorClient.newIdentity(); // Tor's "SIGNAL NEWNYM", rate-limited by Tor to once every 10 seconds
 ```
