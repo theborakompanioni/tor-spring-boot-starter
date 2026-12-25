@@ -81,19 +81,8 @@ public class TorAutoConfigProperties implements Validator {
     public void validate(Object target, Errors errors) {
         TorAutoConfigProperties properties = (TorAutoConfigProperties) target;
 
-        String workingDirectory = properties.getWorkingDirectory();
-        if (workingDirectory == null || workingDirectory.isBlank()) {
-            String errorMessage = "'workingDirectory' must not be empty";
-            errors.rejectValue("workingDirectory", "workingDirectory.invalid", errorMessage);
-        } else if (containsWhitespaces(workingDirectory)) {
-            String errorMessage = "'workingDirectory' must not contain whitespaces - unsupported value";
-            errors.rejectValue("workingDirectory", "workingDirectory.unsupported", errorMessage);
-        }
-
-        if (properties.getVirtualPort() <= 0) {
-            String errorMessage = "'virtualPort' must be greater than zero";
-            errors.rejectValue("virtualPort", "virtualPort.invalid", errorMessage);
-        }
+        rejectIfBlankOrContainsWhitespaces(errors, "workingDirectory", properties.getWorkingDirectory());
+        rejectIfNotGreaterThanZero(errors, "virtualPort", properties.getVirtualPort());
     }
 
     @Getter
@@ -159,33 +148,10 @@ public class TorAutoConfigProperties implements Validator {
         public void validate(Object target, Errors errors) {
             HiddenServiceProperties properties = (HiddenServiceProperties) target;
 
-            String directory = properties.getDirectory();
-            if (directory == null || directory.isBlank()) {
-                String errorMessage = "'directory' must not be empty";
-                errors.rejectValue("directory", "directory.invalid", errorMessage);
-            } else if (containsWhitespaces(directory)) {
-                String errorMessage = "'directory' must not contain whitespaces - unsupported value";
-                errors.rejectValue("directory", "directory.unsupported", errorMessage);
-            }
-
-            String host = properties.getHost();
-            if (host == null || host.isBlank()) {
-                String errorMessage = "'host' must not be empty";
-                errors.rejectValue("host", "host.invalid", errorMessage);
-            } else if (containsWhitespaces(directory)) {
-                String errorMessage = "'host' must not contain whitespaces - unsupported value";
-                errors.rejectValue("host", "host.unsupported", errorMessage);
-            }
-
-            if (properties.getPort() <= 0) {
-                String errorMessage = "'port' must be a greater than zero";
-                errors.rejectValue("port", "port.invalid", errorMessage);
-            }
-
-            if (properties.getVirtualPort() <= 0) {
-                String errorMessage = "'virtualPort' must be a greater than zero";
-                errors.rejectValue("virtualPort", "virtualPort.invalid", errorMessage);
-            }
+            rejectIfBlankOrContainsWhitespaces(errors, "directory", properties.getDirectory());
+            rejectIfBlankOrContainsWhitespaces(errors, "host", properties.getHost());
+            rejectIfNotGreaterThanZero(errors, "port", properties.getPort());
+            rejectIfNotGreaterThanZero(errors, "virtualPort", properties.getVirtualPort());
         }
     }
 
@@ -218,28 +184,23 @@ public class TorAutoConfigProperties implements Validator {
         public void validate(Object target, Errors errors) {
             HiddenServiceSocketProperties properties = (HiddenServiceSocketProperties) target;
 
-            String directory = properties.getDirectory();
-            if (directory == null || directory.isBlank()) {
-                String errorMessage = "'directory' must not be empty";
-                errors.rejectValue("directory", "directory.invalid", errorMessage);
-            } else if (containsWhitespaces(directory)) {
-                String errorMessage = "'directory' must not contain whitespaces - unsupported value";
-                errors.rejectValue("directory", "directory.unsupported", errorMessage);
-            }
-
-            if (properties.getPort() <= 0) {
-                String errorMessage = "'port' must be a greater than zero";
-                errors.rejectValue("port", "port.invalid", errorMessage);
-            }
-
-            if (properties.getVirtualPort() <= 0) {
-                String errorMessage = "'virtualPort' must be a greater than zero";
-                errors.rejectValue("virtualPort", "virtualPort.invalid", errorMessage);
-            }
+            rejectIfBlankOrContainsWhitespaces(errors, "directory", properties.getDirectory());
+            rejectIfNotGreaterThanZero(errors, "port", properties.getPort());
+            rejectIfNotGreaterThanZero(errors, "virtualPort", properties.getVirtualPort());
         }
     }
 
-    private static boolean containsWhitespaces(String value) {
-        return CharMatcher.whitespace().matchesAnyOf(value);
+    private static void rejectIfBlankOrContainsWhitespaces(Errors errors, String field, String value) {
+        if (value == null || value.isBlank()) {
+            errors.rejectValue(field, field + ".invalid", "'" + field + "' must not be empty");
+        } else if (CharMatcher.whitespace().matchesAnyOf(value)) {
+            errors.rejectValue(field, field + ".unsupported", "'" + field + "' must not contain whitespaces - unsupported value");
+        }
+    }
+
+    private static void rejectIfNotGreaterThanZero(Errors errors, String field, int value) {
+        if (value <= 0) {
+            errors.rejectValue(field, field + ".invalid", "'" + field + "' must be greater than zero");
+        }
     }
 }

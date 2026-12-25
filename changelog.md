@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix: `Onion-Location` header pointed to the wrong port for hidden services with a non-default virtual port
   on HTTPS requests (e.g. `virtual-port: 443` resulted in `http://<onion>/` instead of `http://<onion>:443/`).
   The port is now omitted only if it is the default HTTP port (80) of the onion URL.
+- fix: `HiddenServiceProperties` validated the `directory` instead of the `host` for whitespaces
 
 ## [0.12.0] - 2026-08-26
 ### Changed
