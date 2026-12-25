@@ -6,12 +6,12 @@ import org.apache.hc.client5.http.impl.classic.BasicHttpClientResponseHandler;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.berndpruenster.netlayer.tor.NativeTor;
-import org.berndpruenster.netlayer.tor.TorCtlException;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.tbk.tor.NativeTorFactory;
+import org.tbk.tor.NetlayerTorClient;
 
 import java.io.File;
 import java.io.IOException;
@@ -38,7 +38,7 @@ class TorHttpClient5Test {
     private NativeTor nativeTor;
 
     @BeforeEach
-    void setUp() throws TorCtlException {
+    void setUp() {
         File workingDirectory = new File("build/tmp/tor-working-dir");
         NativeTorFactory torFactory = new NativeTorFactory(workingDirectory);
 
@@ -46,7 +46,7 @@ class TorHttpClient5Test {
                 .blockOptional(Duration.ofSeconds(30))
                 .orElseThrow(() -> new IllegalStateException("Could not start tor"));
 
-        HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClient5Builder.tor(this.nativeTor);
+        HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClient5Builder.tor(new NetlayerTorClient(this.nativeTor));
 
         this.sut = torHttpClientBuilder.build();
     }

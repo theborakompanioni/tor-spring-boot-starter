@@ -12,6 +12,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.tbk.tor.NativeTorFactory;
+import org.tbk.tor.NetlayerTorClient;
+import org.tbk.tor.TorClient;
 import org.tbk.tor.TorFactory;
 import org.tbk.tor.hs.DefaultTorHiddenServiceSocketFactory;
 import org.tbk.tor.hs.HiddenServiceDefinition;
@@ -81,6 +83,12 @@ public class TorAutoConfiguration {
         }
 
         return tor;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public TorClient torClient(Tor tor) {
+        return new NetlayerTorClient(tor);
     }
 
     @Bean

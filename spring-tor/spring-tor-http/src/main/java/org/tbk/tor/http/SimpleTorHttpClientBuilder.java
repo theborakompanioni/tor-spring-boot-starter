@@ -1,6 +1,5 @@
 package org.tbk.tor.http;
 
-import com.runjva.sourceforge.jsocks.protocol.Socks5Proxy;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.apache.http.HttpHost;
 import org.apache.http.config.Registry;
@@ -16,8 +15,7 @@ import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.apache.http.protocol.HttpContext;
 import org.apache.http.protocol.HttpCoreContext;
 import org.apache.http.ssl.SSLContexts;
-import org.berndpruenster.netlayer.tor.Tor;
-import org.berndpruenster.netlayer.tor.TorCtlException;
+import org.tbk.tor.TorClient;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLContext;
@@ -36,13 +34,8 @@ public final class SimpleTorHttpClientBuilder {
         throw new UnsupportedOperationException();
     }
 
-    public static HttpClientBuilder tor(Tor tor) throws TorCtlException {
-        Socks5Proxy proxy = tor.getProxy("localhost");
-        InetAddress inetAddress = proxy.getInetAddress();
-
-        SocketAddress socketAddress = new InetSocketAddress(inetAddress, proxy.getPort());
-
-        return custom(new Proxy(Proxy.Type.SOCKS, socketAddress));
+    public static HttpClientBuilder tor(TorClient torClient) {
+        return custom(new Proxy(Proxy.Type.SOCKS, torClient.getSocksAddress()));
     }
 
     public static HttpClientBuilder custom(Proxy proxy) {

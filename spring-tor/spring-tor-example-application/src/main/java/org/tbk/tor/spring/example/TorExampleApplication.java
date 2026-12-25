@@ -5,8 +5,6 @@ import org.apache.http.HttpResponse;
 import org.apache.http.client.HttpClient;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.util.EntityUtils;
-import org.berndpruenster.netlayer.tor.Tor;
-import org.berndpruenster.netlayer.tor.TorCtlException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationRunner;
@@ -18,6 +16,7 @@ import org.springframework.boot.web.server.context.WebServerPortFileWriter;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
+import org.tbk.tor.TorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.nio.charset.StandardCharsets;
@@ -47,7 +46,7 @@ public class TorExampleApplication {
     }
 
     @Autowired
-    private Tor tor;
+    private TorClient torClient;
 
     @Autowired
     @Qualifier("torHttpClient")
@@ -85,8 +84,8 @@ public class TorExampleApplication {
         httpUrl.ifPresent(url -> {
             log.info("-------------------------------------------------");
             try {
-                log.info("run: curl --verbose --proxy socks5h://localhost:{} {}/index.html -v", tor.getProxy("localhost").getPort(), url);
-            } catch (TorCtlException e) {
+                log.info("run: curl --verbose --proxy socks5h://localhost:{} {}/index.html -v", torClient.getSocksAddress().getPort(), url);
+            } catch (IllegalStateException e) {
                 log.warn("Could not get tor proxy port");
             }
         });

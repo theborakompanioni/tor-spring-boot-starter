@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Note:** if you relied on the millisecond interpretation, specify the unit explicitly (e.g. `500ms`).
 
 ### Changed
+- **breaking:** add `org.tbk.tor.TorClient`, an abstraction of the Tor instance the application routes traffic through.
+  `SimpleTorHttpClientBuilder.tor(..)` and `SimpleTorHttpClient5Builder.tor(..)` now take a `TorClient` instead of a
+  netlayer `Tor` (and no longer throw `TorCtlException`). A `TorClient` bean named `torClient` is auto-configured.
 - refactor: use `@AutoConfiguration` for all auto-configuration classes (ordering via `before`/`after`, no bean method proxying)
 
 ### Removed

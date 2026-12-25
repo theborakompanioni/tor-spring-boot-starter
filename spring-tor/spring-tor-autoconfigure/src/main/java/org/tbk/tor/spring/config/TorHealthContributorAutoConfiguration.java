@@ -1,11 +1,8 @@
 package org.tbk.tor.spring.config;
 
 import com.google.common.collect.ImmutableMap;
-import com.runjva.sourceforge.jsocks.protocol.Socks5Proxy;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.berndpruenster.netlayer.tor.HiddenServiceSocket;
-import org.berndpruenster.netlayer.tor.Tor;
-import org.berndpruenster.netlayer.tor.TorCtlException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.actuate.autoconfigure.info.ConditionalOnEnabledInfoContributor;
 import org.springframework.boot.actuate.info.InfoContributor;
@@ -17,10 +14,12 @@ import org.springframework.boot.health.contributor.HealthContributor;
 import org.springframework.boot.health.contributor.PingHealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.tbk.tor.TorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.spring.actuate.health.HiddenServiceHealthIndicator;
 import org.tbk.tor.spring.actuate.health.HiddenServiceSocketHealthIndicator;
 
+import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -81,19 +80,19 @@ public class TorHealthContributorAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnSingleCandidate(Tor.class)
+    @ConditionalOnSingleCandidate(TorClient.class)
     @ConditionalOnEnabledInfoContributor("tor")
     @ConditionalOnMissingBean(name = "torInfoContributor")
-    public InfoContributor torInfoContributor(Tor tor) {
+    public InfoContributor torInfoContributor(TorClient torClient) {
         return builder -> {
             ImmutableMap.Builder<String, Object> detailBuilder = ImmutableMap.builder();
 
             try {
-                Socks5Proxy proxy = tor.getProxy("localhost");
+                InetSocketAddress socksAddress = torClient.getSocksAddress();
                 detailBuilder.put("proxy_available", true)
-                        .put("proxy_port", proxy.getPort())
-                        .put("proxy_address", proxy.getInetAddress());
-            } catch (TorCtlException e) {
+                        .put("proxy_port", socksAddress.getPort())
+                        .put("proxy_address", socksAddress.getAddress());
+            } catch (IllegalStateException e) {
                 detailBuilder.put("proxy_available", false);
             }
 

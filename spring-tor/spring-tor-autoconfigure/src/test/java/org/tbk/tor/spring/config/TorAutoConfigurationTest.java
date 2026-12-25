@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.tbk.tor.TorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.util.List;
@@ -29,6 +30,7 @@ class TorAutoConfigurationTest {
     private static final List<String> beanNames = ImmutableList.<String>builder()
             .add("nativeTor")
             .add("nativeTorFactory")
+            .add("torClient")
             .add("torHttpClient")
             .add("torInfoContributor")
             .add("torHiddenServiceSocketFactory")
@@ -69,6 +71,9 @@ class TorAutoConfigurationTest {
                     Map<String, Tor> torBeans = context.getBeansOfType(Tor.class);
                     assertThat(torBeans.values(), is(empty()));
 
+                    Map<String, TorClient> torClientBeans = context.getBeansOfType(TorClient.class);
+                    assertThat(torClientBeans.values(), is(empty()));
+
                     Map<String, Torrc> torrcBeans = context.getBeansOfType(Torrc.class);
                     assertThat(torrcBeans.values(), is(empty()));
 
@@ -96,6 +101,9 @@ class TorAutoConfigurationTest {
 
                     Map<String, Tor> torBeans = context.getBeansOfType(Tor.class);
                     assertThat(torBeans.values(), hasSize(1));
+
+                    Map<String, TorClient> torClientBeans = context.getBeansOfType(TorClient.class);
+                    assertThat(torClientBeans.values(), hasSize(1));
 
                     Map<String, Torrc> torrcBeans = context.getBeansOfType(Torrc.class);
                     assertThat(torrcBeans.values(), hasSize(1));

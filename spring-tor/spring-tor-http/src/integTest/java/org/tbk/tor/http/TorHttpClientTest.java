@@ -7,12 +7,12 @@ import org.apache.http.impl.client.BasicResponseHandler;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.berndpruenster.netlayer.tor.NativeTor;
-import org.berndpruenster.netlayer.tor.TorCtlException;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.tbk.tor.NativeTorFactory;
+import org.tbk.tor.NetlayerTorClient;
 
 import java.io.File;
 import java.io.IOException;
@@ -39,14 +39,14 @@ class TorHttpClientTest {
     private NativeTor nativeTor;
 
     @BeforeEach
-    void setUp() throws TorCtlException {
+    void setUp() {
         File workingDirectory = new File("build/tmp/tor-working-dir");
         NativeTorFactory torFactory = new NativeTorFactory(workingDirectory);
 
         this.nativeTor = torFactory.create().blockOptional(Duration.ofSeconds(30))
                 .orElseThrow(() -> new IllegalStateException("Could not start tor"));
 
-        HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClientBuilder.tor(this.nativeTor);
+        HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClientBuilder.tor(new NetlayerTorClient(this.nativeTor));
 
         this.sut = torHttpClientBuilder.build();
     }
