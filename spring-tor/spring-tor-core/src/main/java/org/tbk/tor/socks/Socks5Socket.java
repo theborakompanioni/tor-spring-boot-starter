@@ -102,7 +102,9 @@ public final class Socks5Socket extends Socket {
             throw new IllegalArgumentException("Unsupported address type: " + endpoint);
         }
 
-        super.connect(proxyAddress, timeout);
+        // resolves the proxy's host for each connection, like the JDK's SOCKS support does: e.g. the host of a tor
+        // sidecar might not have been resolvable when the application started, or its address might have changed
+        super.connect(new InetSocketAddress(proxyAddress.getHostString(), proxyAddress.getPort()), timeout);
 
         int previousTimeout = getSoTimeout();
         try {

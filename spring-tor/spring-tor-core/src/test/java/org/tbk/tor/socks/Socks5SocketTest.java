@@ -85,6 +85,18 @@ class Socks5SocketTest {
     }
 
     @Test
+    void itShouldResolveProxyHostForEachConnection() throws IOException {
+        // e.g. the host of a tor sidecar that could not be resolved when the application started
+        InetSocketAddress unresolvedProxy = InetSocketAddress.createUnresolved("localhost", server.getAddress().getPort());
+
+        try (Socks5Socket socket = Socks5Socket.isolated(unresolvedProxy, "identity-1")) {
+            socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS);
+
+            assertThat(get(socket, "example.org"), is("identity-1"));
+        }
+    }
+
+    @Test
     void itShouldUseIsolationKeyAsUsername() throws IOException {
         try (Socks5Socket socket = Socks5Socket.isolated(server.getAddress(), "identity-1")) {
             socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS);
