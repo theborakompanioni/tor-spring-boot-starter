@@ -137,6 +137,13 @@ Existing (e.g. pooled keep-alive) connections keep their circuits.
 ./gradlew test integrationTest
 ```
 
+### Test Coverage
+Unit and integration tests of all library modules must cover at least 92% of instructions and 87% of branches
+(report in `spring-tor/build/reports/jacoco/jacocoAggregatedReport`):
+```shell script
+./gradlew jacocoAggregatedCoverageVerification
+```
+
 ### Dependency Verification
 Gradle is used for checksum and signature verification of dependencies.
 

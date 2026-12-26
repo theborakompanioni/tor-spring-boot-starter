@@ -290,3 +290,44 @@ configure(subprojects.findAll { project ->
     apply from: "${project.rootDir}/publish.gradle"
     apply from: "${project.rootDir}/deploy.gradle"
 }
+
+// coverage of all tests (unit and integration tests) of all library modules: e.g. the embedded module is mostly
+// covered by integration tests, the hidden service module by tests of other modules.
+// `./gradlew jacocoAggregatedCoverageVerification` runs the tests if needed, reports are in spring-tor/build/reports.
+project(':spring-tor') {
+    def libraryModules = ['core', 'embedded', 'hidden-service', 'http', 'http-client', 'autoconfigure']
+    def aggregate = { task ->
+        libraryModules.each { name ->
+            def module = project(":spring-tor:spring-tor-${name}")
+            task.executionData(module.tasks.withType(Test))
+            task.sourceSets(module.sourceSets.main)
+        }
+    }
+
+    tasks.register('jacocoAggregatedReport', JacocoReport) {
+        aggregate(it)
+        reports {
+            xml.required = true
+            html.required = true
+            csv.required = false
+        }
+    }
+
+    tasks.register('jacocoAggregatedCoverageVerification', JacocoCoverageVerification) {
+        aggregate(it)
+        dependsOn 'jacocoAggregatedReport' // a report helps to find what is not covered
+        violationRules {
+            rule {
+                // slightly below the coverage reached: tests through the tor network take varying paths
+                limit {
+                    counter = 'INSTRUCTION'
+                    minimum = 0.92
+                }
+                limit {
+                    counter = 'BRANCH'
+                    minimum = 0.87
+                }
+            }
+        }
+    }
+}

@@ -54,6 +54,10 @@ jobs:
       - name: Integration Test
         run: ./gradlew integrationTest
 
+      - name: Verify Test Coverage
+        # coverage of unit and integration tests of all library modules (tests have run in the previous steps)
+        run: ./gradlew jacocoAggregatedCoverageVerification -x test -x integrationTest
+
       - name: Publish Candidate
         if: |
           startsWith(github.ref, 'refs/tags/v') &&
