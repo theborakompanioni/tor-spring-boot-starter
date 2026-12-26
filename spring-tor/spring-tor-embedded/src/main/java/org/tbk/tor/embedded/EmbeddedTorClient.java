@@ -68,17 +68,21 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     private static final Duration READY_POLL_INTERVAL = Duration.ofMillis(100);
 
     /**
-     * How long Tor may take to start downloading the network directory before it is restarted. Tor sometimes keeps
-     * waiting for relays that do not answer, e.g. to connect or to complete the handshake; after a restart, it
-     * usually gets the directory from other relays within seconds. Before that, a restart loses no downloaded data.
+     * How long Tor's bootstrap may make no progress before Tor is restarted. Tor sometimes keeps waiting for relays
+     * that do not answer, e.g. to connect, to complete the handshake or to send the relay descriptors it has asked
+     * for: it gives up on a stalled directory connection only after 5 minutes. After a restart, it usually continues
+     * within seconds on new connections, with the parts of the network directory it has downloaded so far.
      */
     static final Duration BOOTSTRAP_STALL_TIMEOUT = Duration.ofSeconds(60);
 
     // tor's bootstrap progress once it has connected to a relay (phase "conn_done")
     private static final int BOOTSTRAP_CONNECTED_TO_RELAY = 10;
 
-    // tor's bootstrap progress once it is downloading the network directory (phase "loading_status")
-    private static final int BOOTSTRAP_LOADING_DIRECTORY = 30;
+    // tor's bootstrap progress while it downloads the consensus of the network directory (phase "loading_status")
+    private static final int BOOTSTRAP_LOADING_CONSENSUS = 30;
+
+    // tor's bootstrap progress once it has the consensus (phase "loading_keys")
+    private static final int BOOTSTRAP_LOADED_CONSENSUS = 40;
 
     private static final String LOCK_FILE_NAME = ".tor-client.lock";
 
@@ -123,9 +127,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     /**
      * Starts Tor and waits until it has bootstrapped and is ready to route traffic.
      *
-     * <p>If Tor does not start to download the network directory within {@link #BOOTSTRAP_STALL_TIMEOUT}, it is
-     * restarted to try other
-     * relays, as long as the startup timeout allows.
+     * <p>If Tor's bootstrap makes no progress for {@link #BOOTSTRAP_STALL_TIMEOUT}, e.g. because relays do not
+     * answer, Tor is restarted to try again on new connections, as long as the startup timeout allows.
      *
      * @param workingDirectory directory for Tor's executable, data and cache
      * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
@@ -142,8 +145,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         requireNonNull(startupTimeout);
         hiddenServices.forEach(EmbeddedTorClient::requireLocalTarget);
         if (!leavesTimeForRestart(startupTimeout)) {
-            log.warn("The startup timeout of {}s leaves no time to restart Tor if it gets stuck: it is restarted if it has "
-                    + "not started to download the network directory within {}s. Consider a longer startup timeout.",
+            log.warn("The startup timeout of {}s leaves no time to restart Tor if it gets stuck: it is restarted if its "
+                    + "bootstrap makes no progress for {}s. Consider a longer startup timeout.",
                     startupTimeout.toSeconds(), BOOTSTRAP_STALL_TIMEOUT.toSeconds());
         }
 
@@ -366,29 +369,39 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
-     * Waits until Tor is ready, and restarts it whenever it has not started to download the network directory within
+     * Waits until Tor is ready, and restarts it whenever its bootstrap has made no progress for
      * {@link #BOOTSTRAP_STALL_TIMEOUT}.
+     *
+     * <p>Except while Tor downloads the consensus: Tor reports no progress during this single download, which takes
+     * longer on a slow network, and a restart would start it from scratch.
      *
      * @throws TimeoutException if Tor is not ready by the deadline
      */
     static void awaitReady(Bootstrap tor, long deadline, Clock clock) throws InterruptedException, TimeoutException {
-        long restartAt = clock.nanoTime() + BOOTSTRAP_STALL_TIMEOUT.toNanos();
+        int progress = tor.progress();
+        long progressedAt = clock.nanoTime();
         while (!tor.isReady()) {
             long now = clock.nanoTime();
             if (now - deadline >= 0) {
                 throw new TimeoutException();
             }
-            if (now - restartAt >= 0) {
-                int progress = tor.progress();
-                if (progress < BOOTSTRAP_LOADING_DIRECTORY) {
-                    log.warn("Tor did not start to download the network directory within {} (bootstrapped {}%): "
-                            + "restarting Tor to try other relays", BOOTSTRAP_STALL_TIMEOUT, progress);
-                    tor.restart(deadline);
-                    restartAt = clock.nanoTime() + BOOTSTRAP_STALL_TIMEOUT.toNanos();
-                }
+            int currentProgress = tor.progress();
+            if (currentProgress != progress || isLoadingConsensus(currentProgress)) {
+                progress = currentProgress;
+                progressedAt = now;
+            } else if (now - progressedAt >= BOOTSTRAP_STALL_TIMEOUT.toNanos()) {
+                log.warn("Tor's bootstrap has made no progress for {} (bootstrapped {}%): restarting Tor to try again "
+                        + "on new connections", BOOTSTRAP_STALL_TIMEOUT, progress);
+                tor.restart(deadline);
+                progress = tor.progress();
+                progressedAt = clock.nanoTime();
             }
             clock.sleep(READY_POLL_INTERVAL);
         }
+    }
+
+    private static boolean isLoadingConsensus(int bootstrapProgress) {
+        return bootstrapProgress >= BOOTSTRAP_LOADING_CONSENSUS && bootstrapProgress < BOOTSTRAP_LOADED_CONSENSUS;
     }
 
     static String notReadyMessage(Duration timeout, int bootstrapProgress) {
