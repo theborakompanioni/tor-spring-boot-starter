@@ -103,7 +103,15 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
             assertThat(onionB, matchesPattern(ONION_PATTERN));
             assertThat("each hidden service has its own onion address", onionA, is(not(onionB)));
 
-            // publishing hidden services takes a while: poll till each one is reachable in the tor network
+            // publishing hidden services takes a while. wait till tor has published them before requesting them:
+            // a request before may make them seem unreachable for 15 minutes (see above)
+            Awaitility.await()
+                    .atMost(Duration.ofMinutes(3))
+                    .pollInterval(Duration.ofSeconds(1))
+                    .until(() -> torClient.isPublished(hiddenServiceA) && torClient.isPublished(hiddenServiceB));
+            assertThat("not an onion service of this client", torClient.isPublished(otherHiddenService(workingDirectory)), is(false));
+
+            // other directories may receive the descriptors a moment later: poll till each one is reachable
             for (var expected : List.of(List.of(onionA, "service-a"), List.of(onionB, "service-b"))) {
                 String body = Awaitility.await()
                         .atMost(Duration.ofMinutes(3))
@@ -113,10 +121,20 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
 
                 assertThat(body, is(expected.get(1)));
             }
+
+            torClient.close();
+            assertThat("not published by a closed client", torClient.isPublished(hiddenServiceA), is(false));
         } finally {
             serverA.stop(0);
             serverB.stop(0);
         }
+    }
+
+    private static HiddenServiceDefinition otherHiddenService(File workingDirectory) throws IOException {
+        Path directory = workingDirectory.toPath().resolve("other_service");
+        Files.createDirectories(directory);
+        Files.writeString(directory.resolve("hostname"), "a".repeat(56) + ".onion\n", StandardCharsets.UTF_8);
+        return hiddenService(directory.toFile(), 80);
     }
 
     @Test

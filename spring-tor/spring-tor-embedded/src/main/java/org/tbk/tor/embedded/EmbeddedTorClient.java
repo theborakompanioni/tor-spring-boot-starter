@@ -7,6 +7,7 @@ import io.matthewnelson.kmp.tor.runtime.RuntimeEvent;
 import io.matthewnelson.kmp.tor.runtime.TorRuntime;
 import io.matthewnelson.kmp.tor.runtime.core.EnqueuedJob;
 import io.matthewnelson.kmp.tor.runtime.core.OnEvent;
+import io.matthewnelson.kmp.tor.runtime.core.TorEvent;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorOption;
 import io.matthewnelson.kmp.tor.runtime.core.config.builder.BuilderScopePort;
@@ -34,13 +35,17 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 import static java.util.Objects.requireNonNull;
 
@@ -77,6 +82,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private static final String LOCK_FILE_NAME = ".tor-client.lock";
 
+    private static final String ONION_SUFFIX = ".onion";
+
+    // a v3 onion address without ".onion": 56 base32 characters
+    private static final Pattern ONION_ADDRESS_V3 = Pattern.compile("[a-z2-7]{56}");
+
     // guarded by "EmbeddedTorClient.class"
     private static final Map<File, List<String>> CONFIGURATION_BY_WORKING_DIRECTORY = new HashMap<>();
 
@@ -89,9 +99,25 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private final AtomicBoolean closed = new AtomicBoolean();
 
+    // onion addresses (without ".onion") of which tor has uploaded the descriptor to a directory
+    private final Set<String> publishedOnionAddresses = ConcurrentHashMap.newKeySet();
+
+    private final TorEvent.Observer publicationObserver;
+
     private EmbeddedTorClient(File workingDirectory, TorRuntime runtime) {
         this.workingDirectory = requireNonNull(workingDirectory);
         this.runtime = requireNonNull(runtime);
+        // kmp-tor reuses the runtime of a working directory: observe per client, before tor is started
+        this.publicationObserver = new TorEvent.Observer(TorEvent.HS_DESC.INSTANCE, null,
+                OnEvent.Executor.Immediate.INSTANCE, event -> uploadedOnionAddress(event).ifPresent(this::published));
+        runtime.subscribe(publicationObserver);
+    }
+
+    @SuppressFBWarnings(value = "SECCRLFLOG", justification = "a validated onion address, see uploadedOnionAddress")
+    private void published(String onionAddress) {
+        if (publishedOnionAddresses.add(onionAddress)) {
+            log.info("Published onion service {}.onion", onionAddress);
+        }
     }
 
     /**
@@ -190,6 +216,43 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
+     * Returns whether Tor has published the given onion service of this client, i.e. uploaded its descriptor to
+     * a directory of the Tor network. Clients can reach it shortly after: other directories may receive the
+     * descriptor a moment later.
+     *
+     * <p>Publishing takes a few seconds up to minutes after Tor has started. Note that a Tor client that tries to
+     * reach an onion service before it is published asks each directory responsible for it only once within
+     * 15 minutes: afterwards, the service seems unreachable to that client for the rest of this time.
+     *
+     * @param hiddenService an onion service of this client
+     * @return true if it has been published, false if not yet, if it is not an onion service of this client or if
+     *         the client has been closed
+     */
+    public boolean isPublished(HiddenServiceDefinition hiddenService) {
+        if (closed.get()) {
+            return false;
+        }
+        return hiddenService.getVirtualHost()
+                .map(host -> host.endsWith(ONION_SUFFIX) ? host.substring(0, host.length() - ONION_SUFFIX.length()) : host)
+                .filter(publishedOnionAddresses::contains)
+                .isPresent();
+    }
+
+    /**
+     * Returns the onion address (without ".onion") of a Tor {@code HS_DESC} event that reports an uploaded descriptor,
+     * e.g. {@code "UPLOADED <address> <auth type> <directory> <descriptor id>"} (Tor control protocol).
+     */
+    static Optional<String> uploadedOnionAddress(String event) {
+        String[] parts = event.trim().split("\\s+");
+        int action = parts.length > 0 && "HS_DESC".equals(parts[0]) ? 1 : 0;
+        if (parts.length > action + 1 && "UPLOADED".equals(parts[action])
+                && ONION_ADDRESS_V3.matcher(parts[action + 1]).matches()) {
+            return Optional.of(parts[action + 1]);
+        }
+        return Optional.empty();
+    }
+
+    /**
      * Stops Tor. Does nothing if the client has been closed before. Waits for Tor to stop even if the calling thread
      * is interrupted, and preserves its interrupt status.
      */
@@ -204,6 +267,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         } catch (CompletionException | CancellationException e) {
             log.warn("Error while stopping Tor", e.getCause() != null ? e.getCause() : e);
         } finally {
+            runtime.unsubscribe(publicationObserver);
             release(workingDirectory);
         }
     }
@@ -337,6 +401,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         // returns the existing runtime (and ignores this configuration) if one was created for the environment before
         return TorRuntime.Builder(environment, builder -> builder
                 .config((config, env) -> configure(config, hiddenServices))
+                // tor only reports events that have been requested: publication of onion services (see isPublished)
+                .required(TorEvent.HS_DESC.INSTANCE)
                 .observerStatic(RuntimeEvent.ERROR.INSTANCE, it -> log.warn("Tor runtime error", it))
                 .observerStatic(RuntimeEvent.LOG.WARN.INSTANCE, EmbeddedTorClient::logWarn)
                 .observerStatic(RuntimeEvent.LOG.INFO.INSTANCE, EmbeddedTorClient::logInfo));

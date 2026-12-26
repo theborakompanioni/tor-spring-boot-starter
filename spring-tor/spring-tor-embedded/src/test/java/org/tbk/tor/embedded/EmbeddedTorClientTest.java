@@ -22,6 +22,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongUnaryOperator;
@@ -302,5 +303,36 @@ class EmbeddedTorClientTest {
         public void sleep(Duration duration) {
             now += duration.toNanos();
         }
+    }
+
+    private static final String ONION = "xao2lxsmia2edq2n5zxg6uahx6xox2t7bfjw6b5vdzsxi7ezmqob6qid";
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "UPLOADED " + ONION + " UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01~relay DESCID",
+            "HS_DESC UPLOADED " + ONION + " UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+            "  UPLOADED   " + ONION + "  UNKNOWN  ",
+    })
+    void itShouldRecognizeUploadedDescriptors(String event) {
+        assertThat(EmbeddedTorClient.uploadedOnionAddress(event), is(Optional.of(ONION)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // tor uploads the descriptor, but it has not been accepted (yet)
+            "UPLOAD " + ONION + " UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01 DESCID HSDIR_INDEX=00",
+            "FAILED " + ONION + " UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01 DESCID REASON=UPLOAD_REJECTED",
+            // the client side: fetching descriptors of other services
+            "REQUESTED " + ONION + " NO_AUTH $ABCDEF0123456789ABCDEF0123456789ABCDEF01 DESCID",
+            "RECEIVED " + ONION + " NO_AUTH $ABCDEF0123456789ABCDEF0123456789ABCDEF01 DESCID",
+            "UPLOADED UNKNOWN UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+            // not a v3 onion address
+            "UPLOADED " + ONION + "x UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+            "UPLOADED XAO2LXSMIA2EDQ2N5ZXG6UAHX6XOX2T7BFJW6B5VDZSXI7EZMQOB6QID UNKNOWN $ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+            "UPLOADED",
+            "",
+    })
+    void itShouldIgnoreOtherDescriptorEvents(String event) {
+        assertThat(EmbeddedTorClient.uploadedOnionAddress(event), is(Optional.empty()));
     }
 }
