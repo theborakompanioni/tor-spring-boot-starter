@@ -28,13 +28,26 @@ public class HiddenServiceHealthIndicator extends AbstractHealthIndicator {
     private final HealthCheckProperties healthCheckProperties;
     private final HiddenServiceDefinition hiddenService;
     private final CloseableHttpClient torHttpClient;
+    private final HiddenServicePublicationStatus publicationStatus;
 
     public HiddenServiceHealthIndicator(HealthCheckProperties healthCheckProperties,
                                         HiddenServiceDefinition hiddenService,
                                         CloseableHttpClient torHttpClient) {
+        this(healthCheckProperties, hiddenService, torHttpClient, HiddenServicePublicationStatus.ASSUME_PUBLISHED);
+    }
+
+    /**
+     * Creates an indicator that reports an onion service that is not published yet as down, without requesting it:
+     * a request before it is published can make it seem unreachable for up to 15 minutes.
+     */
+    public HiddenServiceHealthIndicator(HealthCheckProperties healthCheckProperties,
+                                        HiddenServiceDefinition hiddenService,
+                                        CloseableHttpClient torHttpClient,
+                                        HiddenServicePublicationStatus publicationStatus) {
         this.healthCheckProperties = requireNonNull(healthCheckProperties);
         this.hiddenService = requireNonNull(hiddenService);
         this.torHttpClient = requireNonNull(torHttpClient);
+        this.publicationStatus = requireNonNull(publicationStatus);
     }
 
     @Override
@@ -73,6 +86,11 @@ public class HiddenServiceHealthIndicator extends AbstractHealthIndicator {
             log.warn("Cannot perform health check on hidden service {}: Virtual host cannot be read", hiddenService.getName());
 
             builder.unknown();
+            return;
+        }
+
+        if (!publicationStatus.isPublished(hiddenService)) {
+            builder.down().withDetail("published", false);
             return;
         }
 

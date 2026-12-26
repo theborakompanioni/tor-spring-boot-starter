@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -96,6 +97,35 @@ class HiddenServiceHealthIndicatorTest {
 
         assertThat(health.getStatus(), is(Status.DOWN));
         assertThat(health.getDetails().get("error"), is(notNullValue()));
+    }
+
+    @Test
+    void itShouldBeDownWithoutRequestIfNotPublishedYet() throws IOException {
+        writeHostname();
+
+        Health health = new HiddenServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, hiddenService, torHttpClient, _ -> false).health();
+
+        assertThat(health.getStatus(), is(Status.DOWN));
+        assertThat(health.getDetails().get("published"), is(false));
+        assertThat(health.getDetails().get("virtual_host"), is("test.onion"));
+        // a request before it is published can make the service seem unreachable for up to 15 minutes
+        verifyNoInteractions(torHttpClient);
+    }
+
+    @Test
+    void itShouldRequestOnceItIsPublished() throws IOException {
+        writeHostname();
+        when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
+        AtomicBoolean published = new AtomicBoolean();
+        HiddenServiceHealthIndicator indicator = new HiddenServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, hiddenService,
+                torHttpClient, _ -> published.get());
+
+        indicator.health();
+        verifyNoInteractions(torHttpClient);
+
+        published.set(true);
+        indicator.health();
+        verify(torHttpClient).execute(any(HttpUriRequest.class));
     }
 
     @Test

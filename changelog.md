@@ -16,8 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SimpleTorHttpClient5Builder.tor(torClient, isolationKey)` create http clients whose connections Tor puts on
   circuits separate from other isolation keys. `Socks5Socket` provides the same for plain sockets.
 - add `EmbeddedTorClient#newIdentity()` to switch new connections to new circuits (Tor's `SIGNAL NEWNYM`)
+- add `EmbeddedTorClient#isPublished(HiddenServiceDefinition)`: whether Tor has published an onion service
 
 ### Fixed
+- fix: the health indicator of onion services requested them through Tor before they were published (embedded
+  mode), which made them seem unreachable (`DOWN`) for up to 15 minutes after the start: Tor asks each directory
+  responsible for an onion service only once within this time. It now reports them as down (`published: false`)
+  without requesting them until they are published. In external mode, onion services are requested right away.
 - fix: `Onion-Location` header pointed to the wrong port for hidden services with a non-default virtual port
   on HTTPS requests (e.g. `virtual-port: 443` resulted in `http://<onion>/` instead of `http://<onion>:443/`).
   The port is now omitted only if it is the default HTTP port (80) of the onion URL.

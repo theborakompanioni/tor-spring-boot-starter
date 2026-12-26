@@ -12,6 +12,7 @@ import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -122,7 +123,12 @@ class TorAutoConfigurationTest {
                     assertThat(hiddenServiceBeans.values(), hasSize(1));
 
                     HiddenServiceDefinition hiddenService = context.getBean(HiddenServiceDefinition.class);
-                    assertThat("hidden service has been published", hiddenService.getVirtualHostUncached().isPresent(), is(true));
+                    assertThat("hidden service has been created", hiddenService.getVirtualHostUncached().isPresent(), is(true));
+
+                    // the embedded tor tells the health indicator when it has published the hidden service
+                    assertThat(context.getBean(HiddenServicePublicationStatus.class).isPublished(hiddenService),
+                            is(context.getBean(EmbeddedTorClient.class).isPublished(hiddenService)));
+                    assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
                 });
     }
 
@@ -227,6 +233,30 @@ class TorAutoConfigurationTest {
                     assertThat(context.containsBean("onionLocationHeaderFilter"), is(true));
                     assertThat(context.containsBean("hiddenServiceInfoContributor"), is(true));
                     assertThat(context.getBean(HiddenServiceDefinition.class).getVirtualHost().orElseThrow(), is("external.onion"));
+                    // the publication by an external tor cannot be observed: its hidden services are checked right away
+                    assertThat(context.getBeansOfType(HiddenServicePublicationStatus.class).values(), is(empty()));
+                    assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
+                });
+    }
+
+    @Test
+    void hiddenServiceHealthWorksWithoutEmbeddedModule(@TempDir Path hiddenServiceDirectory) throws IOException {
+        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
+        HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
+                .directory(hiddenServiceDirectory.toFile())
+                .virtualPort(80)
+                .host("127.0.0.1")
+                .port(13337)
+                .build();
+
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))
+                .withPropertyValues("org.tbk.tor.mode=external")
+                .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
+                    assertThat(context.getBeansOfType(HiddenServicePublicationStatus.class).values(), is(empty()));
                 });
     }
 

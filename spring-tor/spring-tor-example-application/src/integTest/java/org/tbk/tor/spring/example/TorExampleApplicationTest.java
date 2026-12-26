@@ -88,8 +88,14 @@ class TorExampleApplicationTest {
         HttpGet request = new HttpGet(url);
         request.setConfig(requestConfig);
 
-        // the hidden service takes a while to be published.
-        // poll till the onion url is reachable in the tor network.
+        // the hidden service takes a while to be published. wait till tor has published it before requesting it:
+        // a request before may make it seem unreachable for 15 minutes (see below)
+        Awaitility.await()
+                .atMost(Duration.ofMinutes(3))
+                .pollInterval(Duration.ofSeconds(1))
+                .until(() -> embeddedTorClient.isPublished(applicationHiddenServiceDefinition));
+
+        // other directories may receive the descriptor a moment later: poll till it is reachable
         String body = Awaitility.await()
                 .atMost(Duration.ofMinutes(3))
                 .pollInterval(Duration.ofSeconds(11))

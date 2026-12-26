@@ -2,6 +2,7 @@ package org.tbk.tor.spring.config;
 
 import com.google.common.collect.ImmutableMap;
 import org.apache.http.impl.client.CloseableHttpClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.actuate.autoconfigure.info.ConditionalOnEnabledInfoContributor;
 import org.springframework.boot.actuate.info.InfoContributor;
@@ -13,8 +14,10 @@ import org.springframework.boot.health.contributor.HealthContributor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.spring.actuate.health.HiddenServiceHealthIndicator;
+import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
 
 import java.net.InetSocketAddress;
 import java.util.List;
@@ -42,8 +45,10 @@ public class TorHealthContributorAutoConfiguration {
 
         public TorHiddenServiceHealthContributorAutoConfiguration(
                 TorAutoConfigProperties properties,
-                @Qualifier("torHttpClient") CloseableHttpClient torHttpClient) {
-            super(bean -> new HiddenServiceHealthIndicator(properties.getHealth(), bean, torHttpClient));
+                @Qualifier("torHttpClient") CloseableHttpClient torHttpClient,
+                ObjectProvider<HiddenServicePublicationStatus> publicationStatus) {
+            super(bean -> new HiddenServiceHealthIndicator(properties.getHealth(), bean, torHttpClient,
+                    publicationStatus.getIfAvailable(() -> HiddenServicePublicationStatus.ASSUME_PUBLISHED)));
         }
 
         @Bean
@@ -51,6 +56,19 @@ public class TorHealthContributorAutoConfiguration {
         public HealthContributor hiddenServiceHealthContributor(Map<String, HiddenServiceDefinition> hiddenServices) {
             // not empty: this configuration is only active if there are hidden services
             return createContributor(hiddenServices);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(EmbeddedTorClient.class)
+    static class EmbeddedTorPublicationStatusConfiguration {
+
+        // an embedded tor tells when it has published its onion services
+        @Bean
+        @ConditionalOnBean(EmbeddedTorClient.class)
+        @ConditionalOnMissingBean(HiddenServicePublicationStatus.class)
+        public HiddenServicePublicationStatus hiddenServicePublicationStatus(EmbeddedTorClient torClient) {
+            return torClient::isPublished;
         }
     }
 

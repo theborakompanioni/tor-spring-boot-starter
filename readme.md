@@ -35,6 +35,10 @@ Things to know about the embedded Tor (`mode: embedded`):
 - Tor forwards onion service traffic to `127.0.0.1`: the web server must listen on `127.0.0.1` or on all interfaces.
 - If Tor has not started to download the network directory (bootstrapped 30%) within 60 seconds, e.g. because
   relays do not answer, it is restarted to try other relays (within `startup-timeout`).
+- Publishing an onion service takes a few seconds up to minutes after the start: `EmbeddedTorClient#isPublished`
+  tells when it is done. Do not request an onion service before: Tor asks each directory responsible for it only
+  once within 15 minutes, so it would seem unreachable for this time. The health indicator of onion services
+  reports them as down (`published: false`) without requesting them until they are published.
 
 To use a Tor instance that is managed outside your application (no hidden service is published in this mode):
 ```yaml
