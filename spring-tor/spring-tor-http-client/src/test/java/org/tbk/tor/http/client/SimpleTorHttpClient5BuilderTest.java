@@ -12,6 +12,9 @@ import org.tbk.tor.socks.FakeSocks5Server;
 import org.tbk.tor.socks.FakeSocks5Server.ConnectRequest;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -71,5 +74,21 @@ class SimpleTorHttpClient5BuilderTest {
         assertThrows(IllegalArgumentException.class, () -> SimpleTorHttpClient5Builder.tor(torClient, ""));
         assertThrows(IllegalArgumentException.class, () -> SimpleTorHttpClient5Builder.tor(torClient, "x".repeat(256)));
         assertThrows(NullPointerException.class, () -> SimpleTorHttpClient5Builder.tor(torClient, null));
+    }
+
+    @Test
+    void itShouldNeverResolveHostnamesLocally() {
+        // a local DNS lookup would leak the hostname outside of tor (and fails for onion addresses anyway)
+        SimpleTorHttpClient5Builder.SocksProxyFakeDnsResolver resolver = new SimpleTorHttpClient5Builder.SocksProxyFakeDnsResolver();
+
+        List<InetSocketAddress> addresses = resolver.resolve(ONION, 80);
+        assertThat(addresses, hasSize(1));
+        assertThat("resolved by tor", addresses.getFirst().isUnresolved(), is(true));
+        assertThat(addresses.getFirst().getHostString(), is(ONION));
+        assertThat(addresses.getFirst().getPort(), is(80));
+
+        assertThat(resolver.resolveCanonicalHostname(ONION), is(ONION));
+        assertThat("legacy lookup returns a placeholder instead of resolving", resolver.resolve(ONION),
+                is(arrayContaining(InetAddress.getLoopbackAddress())));
     }
 }

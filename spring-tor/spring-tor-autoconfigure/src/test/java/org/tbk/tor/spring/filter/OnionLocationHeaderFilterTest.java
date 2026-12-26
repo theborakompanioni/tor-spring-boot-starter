@@ -175,6 +175,17 @@ class OnionLocationHeaderFilterTest {
     }
 
     @Test
+    void itShouldNotAddHeaderIfServerNameIsUnknown() throws ServletException, IOException {
+        // it might be served by the onion site already: play it safe
+        prepareHttpsRequest(null);
+
+        OnionLocationHeaderFilter sut = OnionLocationHeaderFilter.create(hiddenService(80));
+        sut.doFilter(request, response, filterChain);
+
+        assertThat(response.getHeaderNames(), not(hasItem(HEADER_NAME)));
+    }
+
+    @Test
     void itShouldNotAddHeaderWhenServedByOnionSite() throws ServletException, IOException {
         prepareHttpsRequest("test.onion");
 

@@ -10,7 +10,6 @@ import org.springframework.boot.autoconfigure.condition.*;
 import org.springframework.boot.health.autoconfigure.contributor.CompositeHealthContributorConfiguration;
 import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEnabledHealthIndicator;
 import org.springframework.boot.health.contributor.HealthContributor;
-import org.springframework.boot.health.contributor.PingHealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.tbk.tor.TorClient;
@@ -50,9 +49,7 @@ public class TorHealthContributorAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean(name = {"hiddenServiceHealthIndicator", "hiddenServiceHealthContributor"})
         public HealthContributor hiddenServiceHealthContributor(Map<String, HiddenServiceDefinition> hiddenServices) {
-            if (hiddenServices.isEmpty()) {
-                return new PingHealthIndicator();
-            }
+            // not empty: this configuration is only active if there are hidden services
             return createContributor(hiddenServices);
         }
     }

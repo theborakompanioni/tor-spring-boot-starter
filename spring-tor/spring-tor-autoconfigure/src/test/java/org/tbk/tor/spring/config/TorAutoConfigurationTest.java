@@ -231,6 +231,23 @@ class TorAutoConfigurationTest {
     }
 
     @Test
+    void startupFailsIfApplicationShouldBePublishedButServerPortIsUnknown() {
+        // "server.port" is present, but has no value, e.g. an empty environment variable SERVER_PORT
+        this.webContextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues(workingDirectory("unknown-server-port"), "server.port=")
+                .withBean(ServerProperties.class, ServerProperties::new)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(notNullValue()));
+                    String messages = Throwables.getCausalChain(context.getStartupFailure()).stream()
+                            .map(Throwable::getMessage)
+                            .toList()
+                            .toString();
+                    assertThat(messages, containsString("Cannot publish hidden service for application"));
+                    assertThat(messages, containsString("org.tbk.tor.auto-publish-enabled=false"));
+                });
+    }
+
+    @Test
     void startupFailsInEmbeddedModeWithoutEmbeddedModule() {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
                 .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))

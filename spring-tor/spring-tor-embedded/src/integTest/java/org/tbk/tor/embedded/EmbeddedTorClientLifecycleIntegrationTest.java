@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -92,6 +93,26 @@ class EmbeddedTorClientLifecycleIntegrationTest {
         }
 
         assertThrows(IllegalStateException.class, client::getSocksAddress, "tor has been stopped");
+    }
+
+    @Test
+    void itShouldBecomeReadyAgainAfterRestart() throws InterruptedException, TimeoutException {
+        // the restart of a stalled start (see EmbeddedTorClient#awaitReady): restart a running tor for real
+        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory("restart"), List.of(), STARTUP_TIMEOUT)) {
+            EmbeddedTorClient.Bootstrap tor = client.runtimeBootstrap();
+            assertThat(tor.isReady(), is(true));
+            assertThat(tor.progress(), is(100));
+            int socksPortBeforeRestart = client.getSocksAddress().getPort();
+
+            long deadline = System.nanoTime() + STARTUP_TIMEOUT.toNanos();
+            tor.restart(deadline);
+            EmbeddedTorClient.awaitReady(tor, deadline, EmbeddedTorClient.Clock.SYSTEM);
+
+            assertThat(tor.isReady(), is(true));
+            assertThat(tor.progress(), is(100));
+            // a new tor process has chosen a new free port ("auto"): the client provides the current one
+            assertThat("tor has been restarted", client.getSocksAddress().getPort(), is(not(socksPortBeforeRestart)));
+        }
     }
 
     @Test

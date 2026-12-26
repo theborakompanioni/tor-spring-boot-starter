@@ -212,24 +212,31 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         long deadline = System.nanoTime() + timeout.toNanos();
         try {
             execute(Action.StartDaemon, deadline);
-            awaitReady(new Bootstrap() {
-                @Override
-                public boolean isReady() {
-                    return runtime.isReady();
-                }
-
-                @Override
-                public int progress() {
-                    return runtime.state().daemon.bootstrap;
-                }
-
-                @Override
-                public void restart(long restartDeadline) throws InterruptedException, TimeoutException {
-                    execute(Action.RestartDaemon, restartDeadline);
-                }
-            }, deadline, Clock.SYSTEM);
+            awaitReady(runtimeBootstrap(), deadline, Clock.SYSTEM);
         } catch (TimeoutException e) {
             throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap), e);
+        }
+    }
+
+    // package-private for tests
+    Bootstrap runtimeBootstrap() {
+        return new RuntimeBootstrap();
+    }
+
+    private final class RuntimeBootstrap implements Bootstrap {
+        @Override
+        public boolean isReady() {
+            return runtime.isReady();
+        }
+
+        @Override
+        public int progress() {
+            return runtime.state().daemon.bootstrap;
+        }
+
+        @Override
+        public void restart(long deadline) throws InterruptedException, TimeoutException {
+            execute(Action.RestartDaemon, deadline);
         }
     }
 

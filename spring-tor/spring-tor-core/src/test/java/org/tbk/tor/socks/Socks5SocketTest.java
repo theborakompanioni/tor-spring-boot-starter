@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.tbk.tor.socks.FakeSocks5Server.ConnectRequest;
 
@@ -191,15 +192,26 @@ class Socks5SocketTest {
         assertThat(socket.isClosed(), is(true));
     }
 
-    @Test
-    void itShouldFailIfProxyCannotConnect() {
-        server.withConnectReply(4);
+    @ParameterizedTest
+    @CsvSource({
+            "1, general failure",
+            "2, connection not allowed by ruleset",
+            "3, network unreachable",
+            "4, host unreachable",
+            "5, connection refused",
+            "6, TTL expired",
+            "7, command not supported",
+            "8, address type not supported",
+            "9, reply code 9",
+    })
+    void itShouldFailIfProxyCannotConnect(int reply, String description) {
+        server.withConnectReply(reply);
 
         Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass");
         IOException e = assertThrows(IOException.class,
                 () -> socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS));
 
-        assertThat(e.getMessage(), allOf(containsString("example.org:80"), containsString("host unreachable")));
+        assertThat(e.getMessage(), allOf(containsString("example.org:80"), containsString(description)));
         assertThat(socket.isClosed(), is(true));
     }
 
@@ -227,9 +239,10 @@ class Socks5SocketTest {
         assertThat(socket.isClosed(), is(true));
     }
 
-    @Test
-    void itShouldRejectHostnamesLongerThan255Bytes() {
-        String hostname = "a".repeat(256);
+    @ParameterizedTest
+    @ValueSource(ints = {0, 256})
+    void itShouldRejectHostnamesThatAreEmptyOrLongerThan255Bytes(int length) {
+        String hostname = "a".repeat(length);
 
         Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass");
         IOException e = assertThrows(IOException.class,
