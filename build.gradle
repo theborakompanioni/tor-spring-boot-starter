@@ -297,6 +297,9 @@ configure(subprojects.findAll { project ->
 // with `-x test -x integrationTest` it uses the results of tests run before.
 project(':spring-tor') {
     def libraryModules = ['core', 'embedded', 'hidden-service', 'http', 'http-client', 'autoconfigure']
+    // the modules must be configured before their tests and sources are accessed, also with configure on demand
+    // (e.g. `./gradlew :spring-tor:jacocoAggregatedCoverageVerification`)
+    libraryModules.each { name -> evaluationDependsOn(":spring-tor:spring-tor-${name}") }
     def aggregate = { task ->
         libraryModules.each { name ->
             def module = project(":spring-tor:spring-tor-${name}")
