@@ -2,8 +2,15 @@ package org.tbk.tor.spring.config;
 
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
+import org.apache.http.client.methods.HttpUriRequest;
+import org.apache.http.impl.client.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -16,6 +23,7 @@ import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +32,8 @@ import java.util.Map;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 class TorAutoConfigurationTest {
 
@@ -236,6 +246,39 @@ class TorAutoConfigurationTest {
                     // the publication by an external tor cannot be observed: its hidden services are checked right away
                     assertThat(context.getBeansOfType(HiddenServicePublicationStatus.class).values(), is(empty()));
                     assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hiddenServiceHealthRequestsOnlyPublishedHiddenServices(boolean published, @TempDir Path hiddenServiceDirectory) throws IOException {
+        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
+        HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
+                .directory(hiddenServiceDirectory.toFile())
+                .virtualPort(80)
+                .host("127.0.0.1")
+                .port(13337)
+                .build();
+        CloseableHttpClient torHttpClient = mock(CloseableHttpClient.class);
+        when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
+
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues("org.tbk.tor.mode=external")
+                .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
+                .withBean("torHttpClient", CloseableHttpClient.class, () -> torHttpClient)
+                // e.g. user-defined: the health indicator uses it
+                .withBean(HiddenServicePublicationStatus.class, () -> _ -> published)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    Health health = context.getBean("hiddenServiceHealthContributor", HealthIndicator.class).health();
+
+                    assertThat(health.getStatus(), is(Status.DOWN));
+                    if (published) {
+                        verify(torHttpClient).execute(any(HttpUriRequest.class));
+                    } else {
+                        assertThat(health.getDetails().get("published"), is(false));
+                        verifyNoInteractions(torHttpClient);
+                    }
                 });
     }
 
