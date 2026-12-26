@@ -67,6 +67,20 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
         return client.execute(new HttpGet("http://" + onionHost + "/"), new BasicHttpClientResponseHandler());
     }
 
+    // the onion service may not be published yet. tor does not ask a directory for the same descriptor again within
+    // 15 minutes, even if the service has published it meanwhile: once all responsible directories have been asked,
+    // the service seems unreachable. a new identity purges this state (tor's SIGNAL NEWNYM, rate-limited to once
+    // every 10 seconds, hence the poll interval).
+    private static String fetchViaTorOrRenewIdentity(EmbeddedTorClient torClient, CloseableHttpClient client, String onionHost)
+            throws IOException {
+        try {
+            return fetchViaTor(client, onionHost);
+        } catch (IOException e) {
+            torClient.newIdentity();
+            throw e;
+        }
+    }
+
     @Test
     void itShouldPublishAndServeMultipleHiddenServices() throws IOException {
         File workingDirectory = workingDirectory("multiple");
@@ -93,9 +107,9 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
             for (var expected : List.of(List.of(onionA, "service-a"), List.of(onionB, "service-b"))) {
                 String body = Awaitility.await()
                         .atMost(Duration.ofMinutes(3))
-                        .pollInterval(Duration.ofSeconds(5))
+                        .pollInterval(Duration.ofSeconds(11))
                         .ignoreExceptions()
-                        .until(() -> fetchViaTor(httpClient, expected.get(0)), Objects::nonNull);
+                        .until(() -> fetchViaTorOrRenewIdentity(torClient, httpClient, expected.get(0)), Objects::nonNull);
 
                 assertThat(body, is(expected.get(1)));
             }

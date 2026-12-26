@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.IOException;
@@ -42,6 +43,9 @@ class TorExampleApplicationTest {
 
     @Autowired(required = false)
     private TorClient torClient;
+
+    @Autowired(required = false)
+    private EmbeddedTorClient embeddedTorClient;
 
     @Autowired(required = false)
     @Qualifier("torHttpClient")
@@ -88,9 +92,9 @@ class TorExampleApplicationTest {
         // poll till the onion url is reachable in the tor network.
         String body = Awaitility.await()
                 .atMost(Duration.ofMinutes(3))
-                .pollInterval(Duration.ofSeconds(5))
+                .pollInterval(Duration.ofSeconds(11))
                 .ignoreExceptions()
-                .until(() -> fetch(request), Objects::nonNull);
+                .until(() -> fetchOrRenewIdentity(request), Objects::nonNull);
 
         assertThat(body, containsString("<title>Tor Example Application</title>"));
         assertThat(body, containsString("<h1>It works!</h1>"));
@@ -99,6 +103,19 @@ class TorExampleApplicationTest {
     private String fetch(HttpGet request) throws IOException {
         try (CloseableHttpResponse response = torHttpClient.execute(request)) {
             return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+        }
+    }
+
+    // the onion service may not be published yet. tor does not ask a directory for the same descriptor again within
+    // 15 minutes, even if the service has published it meanwhile: once all responsible directories have been asked,
+    // the service seems unreachable. a new identity purges this state (tor's SIGNAL NEWNYM, rate-limited to once
+    // every 10 seconds, hence the poll interval).
+    private String fetchOrRenewIdentity(HttpGet request) throws IOException {
+        try {
+            return fetch(request);
+        } catch (IOException e) {
+            embeddedTorClient.newIdentity();
+            throw e;
         }
     }
 }
