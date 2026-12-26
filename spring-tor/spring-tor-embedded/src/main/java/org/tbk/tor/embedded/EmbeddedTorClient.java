@@ -327,8 +327,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         try {
             execute(Action.StartDaemon, deadline);
             awaitReady(runtimeBootstrap(), stallPolicy, deadline, Clock.SYSTEM);
+        } catch (BootstrapTimeoutException e) {
+            throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, e.restarts()), e);
         } catch (TimeoutException e) {
-            throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap), e);
+            // Tor did not even start in time
+            throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, 0), e);
         }
     }
 
@@ -406,12 +409,30 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
+     * Tells that Tor was not ready by the deadline, and how often it has been restarted until then.
+     */
+    static final class BootstrapTimeoutException extends TimeoutException {
+        private static final long serialVersionUID = 1L;
+
+        private final int restarts;
+
+        BootstrapTimeoutException(int restarts, Throwable causeOrNull) {
+            this.restarts = restarts;
+            initCause(causeOrNull);
+        }
+
+        int restarts() {
+            return restarts;
+        }
+    }
+
+    /**
      * Waits until Tor is ready, and restarts it whenever the policy decides so.
      *
-     * @throws TimeoutException if Tor is not ready by the deadline
+     * @throws BootstrapTimeoutException if Tor is not ready by the deadline
      */
     static void awaitReady(Bootstrap tor, BootstrapStallPolicy policy, long deadline, Clock clock)
-            throws InterruptedException, TimeoutException {
+            throws InterruptedException, BootstrapTimeoutException {
         long startedAt = clock.nanoTime();
         int progress = tor.progress();
         long progressedAt = startedAt;
@@ -419,7 +440,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         while (!tor.isReady()) {
             long now = clock.nanoTime();
             if (now - deadline >= 0) {
-                throw new TimeoutException();
+                throw new BootstrapTimeoutException(restarts, null);
             }
             int currentProgress = tor.progress();
             if (currentProgress != progress) {
@@ -432,7 +453,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                 restarts++;
                 log.warn("Restarting Tor as decided by the stall policy (bootstrapped {}%, no progress for {}, restart {})",
                         progress, status.sinceLastProgress(), restarts);
-                tor.restart(deadline);
+                try {
+                    tor.restart(deadline);
+                } catch (TimeoutException e) {
+                    throw new BootstrapTimeoutException(restarts, e);
+                }
                 progress = tor.progress();
                 progressedAt = clock.nanoTime();
             }
@@ -453,8 +478,12 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         return action;
     }
 
-    static String notReadyMessage(Duration timeout, int bootstrapProgress) {
+    static String notReadyMessage(Duration timeout, int bootstrapProgress, int restarts) {
         String message = "Tor did not become ready within " + timeout + ": bootstrapped " + bootstrapProgress + "%";
+        if (restarts > 0) {
+            // the progress is the one of the restarted Tor: an earlier run may have got further
+            message += " after " + restarts + (restarts == 1 ? " restart" : " restarts");
+        }
         if (bootstrapProgress < BOOTSTRAP_CONNECTED_TO_RELAY) {
             return message + ", could not connect to any relay (is the network unavailable or is Tor blocked?)";
         }

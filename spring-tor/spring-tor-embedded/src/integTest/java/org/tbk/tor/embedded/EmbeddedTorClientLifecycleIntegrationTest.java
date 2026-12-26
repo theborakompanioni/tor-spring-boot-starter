@@ -56,6 +56,16 @@ class EmbeddedTorClientLifecycleIntegrationTest {
     }
 
     @Test
+    void itShouldTellHowOftenTorWasRestartedIfItDoesNotBecomeReadyInTime() {
+        File workingDirectory = workingDirectory("timeout-after-restarts");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(5), _ -> BootstrapStallPolicy.Action.RESTART));
+
+        assertThat(e.getMessage(), matchesPattern("Tor did not become ready within PT5S: bootstrapped \\d+% after \\d+ restarts?\\b.*"));
+    }
+
+    @Test
     void itShouldFailIfInterruptedAndReleaseWorkingDirectory() {
         File workingDirectory = workingDirectory("interrupted");
 
