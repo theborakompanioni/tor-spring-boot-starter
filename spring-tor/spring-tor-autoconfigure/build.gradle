@@ -33,4 +33,7 @@ dependencies {
 
     // runs a tor container to test "external" mode
     integTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+
+    // retries tests that fail with network errors of the real tor network
+    integTestImplementation libs.junit.pioneer
 }

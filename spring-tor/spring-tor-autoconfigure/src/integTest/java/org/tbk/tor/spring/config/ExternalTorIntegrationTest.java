@@ -4,6 +4,7 @@ import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.BasicResponseHandler;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.RetryingTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -92,14 +93,15 @@ class ExternalTorIntegrationTest {
         assertThat(applicationContext.getBeansOfType(HiddenServiceDefinition.class).values(), is(empty()));
     }
 
-    @Test
+    // the real tor network sometimes drops a connection, e.g. at an exit relay: retry on network errors
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void itShouldRouteTrafficThroughExternalTor() throws IOException {
         String body = torHttpClient.execute(new HttpGet("https://check.torproject.org/api/ip"), new BasicResponseHandler());
 
         assertThat(body, containsString("\"IsTor\":true"));
     }
 
-    @Test
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void itShouldReachOnionServicesThroughExternalTor() throws IOException {
         String body = torHttpClient.execute(new HttpGet(ONION_URL), new BasicResponseHandler());
 

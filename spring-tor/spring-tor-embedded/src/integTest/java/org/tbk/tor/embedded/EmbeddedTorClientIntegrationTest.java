@@ -6,6 +6,7 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.RetryingTest;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.http.client.SimpleTorHttpClient5Builder;
 
@@ -63,7 +64,8 @@ class EmbeddedTorClientIntegrationTest {
         assertThat(sut.getSocksAddress().getPort(), is(not(9050)));
     }
 
-    @Test
+    // the real tor network sometimes drops a connection, e.g. at an exit relay: retry on network errors
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void itShouldRouteTrafficThroughTor() throws IOException {
         try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(sut).build()) {
             String body = client.execute(new HttpGet(CHECK_TOR_API_URL), new BasicHttpClientResponseHandler());
@@ -71,7 +73,7 @@ class EmbeddedTorClientIntegrationTest {
         }
     }
 
-    @Test
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void itShouldReachOnionServices() throws IOException {
         try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(sut).build()) {
             String body = client.execute(new HttpGet(ONION_URL), new BasicHttpClientResponseHandler());

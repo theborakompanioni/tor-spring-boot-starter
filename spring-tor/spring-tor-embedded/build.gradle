@@ -12,4 +12,7 @@ dependencies {
     implementation libs.kmp.tor.resource.exec
 
     integTestImplementation project(':spring-tor:spring-tor-http-client')
+
+    // retries tests that fail with network errors of the real tor network
+    integTestImplementation libs.junit.pioneer
 }

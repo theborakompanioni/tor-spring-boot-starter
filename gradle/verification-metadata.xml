@@ -74,6 +74,7 @@
          <trusted-key id="0F4EC339EEAB6325FBBE45372C1F2F890A117483" group="com.netflix.nebula"/>
          <trusted-key id="0F638D5993F3E8A4F2EF826A3D90E51EFF5966B7" group="com.perforce" name="p4java" version="2015.2.1365273"/>
          <trusted-key id="10F3C7A02ECA55E502BADCF3991EFB94DB91127D" group="org.ow2" name="ow2" version="1.5.1"/>
+         <trusted-key id="110688FBA8BA3992DD2F2F1B6746229D0F629EDB" group="org.junit-pioneer" name="junit-pioneer" version="3.0.0-RC1"/>
          <trusted-key id="120D6F34E627ED3A772EBBFE55C7E5E701832382">
             <trusting group="org.yaml" name="snakeyaml" version="1.33"/>
             <trusting group="org.yaml" name="snakeyaml" version="2.2"/>

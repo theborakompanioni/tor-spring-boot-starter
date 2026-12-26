@@ -9,6 +9,7 @@ import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.RetryingTest;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 
 import java.io.File;
@@ -56,7 +57,8 @@ class TorHttpClient5Test {
         this.torClient.close();
     }
 
-    @Test
+    // the real tor network sometimes drops a connection, e.g. at an exit relay: retry on network errors
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void testOnionWithTor() throws IOException {
         HttpGet req = new HttpGet(ONION_URL);
 
@@ -67,7 +69,7 @@ class TorHttpClient5Test {
         assertThat(body, containsString(ONION_URL.toString()));
     }
 
-    @Test
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void testHttpWithTor() throws IOException {
         for (URI url : List.of(CHECK_TOR_API_URL_HTTP, CHECK_TOR_API_URL_HTTPS)) {
             HttpGet req = new HttpGet(url);
@@ -78,7 +80,7 @@ class TorHttpClient5Test {
         }
     }
 
-    @Test
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void testIsolatedClientWithTor() throws IOException {
         try (CloseableHttpClient isolatedClient = SimpleTorHttpClient5Builder.tor(this.torClient, "isolated-identity").build()) {
             for (URI url : List.of(CHECK_TOR_API_URL_HTTP, CHECK_TOR_API_URL_HTTPS)) {
@@ -110,7 +112,7 @@ class TorHttpClient5Test {
         ));
     }
 
-    @Test
+    @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void testHttpWithoutTor() throws IOException {
         HttpGet req = new HttpGet(CHECK_TOR_API_URL_HTTPS);
         try (CloseableHttpClient client = HttpClientBuilder.create().build()) {

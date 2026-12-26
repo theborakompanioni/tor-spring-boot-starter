@@ -2,6 +2,7 @@
 [versions]
 guava = "33.8.0-jre"
 httpclient4 = "4.5.14"
+junitPioneer = "3.0.0-RC1"
 kmpTor = "2.6.0"
 kmpTorResource = "409.5.0"
 lombok = "1.18.48"
@@ -18,6 +19,7 @@ spring-boot-plugin = { module = "org.springframework.boot:spring-boot-gradle-plu
 kmp-tor-runtime = { module = "io.matthewnelson.kmp-tor:runtime-jvm", version.ref = "kmpTor" }
 kmp-tor-resource-exec = { module = "io.matthewnelson.kmp-tor:resource-exec-tor-jvm", version.ref = "kmpTorResource" }
 httpclient4 = { module = "org.apache.httpcomponents:httpclient", version.ref = "httpclient4" }
+junit-pioneer = { module = "org.junit-pioneer:junit-pioneer", version.ref = "junitPioneer" }
 
 [plugins]
 nebula-release = { id = "nebula.release", version = "21.2.0" }
