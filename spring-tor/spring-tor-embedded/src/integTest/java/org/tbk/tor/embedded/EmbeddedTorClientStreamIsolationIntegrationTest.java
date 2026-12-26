@@ -27,8 +27,11 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Verifies that Tor puts streams with different isolation keys (SOCKS credentials) on different circuits
- * ({@code IsolateSOCKSAuth}, enabled by default), reuses the circuit for the same key and switches circuits
- * on a new identity. The exit relay's IP address, as reported by check.torproject.org, identifies the circuit.
+ * ({@code IsolateSOCKSAuth}, enabled by default) and switches circuits on a new identity. The exit relay's IP
+ * address, as reported by check.torproject.org, identifies the circuit.
+ *
+ * <p>Whether Tor reuses a circuit for the same key is up to Tor: see {@code Socks5SocketTest} for the identical
+ * credentials it depends on.
  */
 class EmbeddedTorClientStreamIsolationIntegrationTest {
 
@@ -78,24 +81,6 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
     }
 
     @Test
-    void itShouldReuseCircuitForSameIsolationKey() {
-        // tor may move a stream to a new circuit, e.g. if the exit does not respond in time.
-        // hence, several keys are tried: at least one must keep its circuit for consecutive requests.
-        List<String> observed = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            String identity = "stable-identity-" + i;
-            Optional<String> first = exitAddress(identity);
-            Optional<String> second = first.flatMap(_ -> exitAddress(identity));
-            if (first.isPresent() && first.equals(second)) {
-                return;
-            }
-            observed.add(first.orElse("failed") + " -> " + second.orElse("failed"));
-        }
-
-        fail("same isolation key did not reuse its circuit (and exit): " + observed);
-    }
-
-    @Test
     void itShouldUseDifferentCircuitsForDifferentIsolationKeys() {
         // two circuits can pick the same exit relay by chance, hence several keys are compared
         List<String> exitAddresses = new ArrayList<>();
@@ -110,10 +95,13 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
 
     @Test
     void itShouldUseNewCircuitsAfterNewIdentity() throws InterruptedException {
-        // only attempts where the key's circuit is stable before the new identity are conclusive.
-        // a new circuit can pick the same exit relay by chance, hence several attempts are made.
+        // only attempts where the key's circuit is stable before the new identity are conclusive. tor may share a
+        // circuit for the same key, but does not have to: e.g. if the exit does not respond in time, tor moves the
+        // stream to a new circuit and then uses either one. on a bad day, only about half of the keys keep their
+        // exit for consecutive requests. a new circuit can pick the same exit relay by chance, too.
+        // hence, several attempts are made.
         List<String> observed = new ArrayList<>();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 8; i++) {
             if (i > 0) {
                 Thread.sleep(NEW_IDENTITY_RATE_LIMIT.toMillis());
             }

@@ -14,9 +14,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
+import java.net.ServerSocket;
 import java.net.SocketAddress;
 import java.net.URI;
-import java.net.ServerSocket;
 import java.net.UnixDomainSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -135,6 +135,25 @@ class Socks5SocketTest {
         ConnectRequest request = server.getRequests().getFirst();
         assertThat(request.username(), is("identity-1"));
         assertThat(request.password(), not(emptyOrNullString()));
+    }
+
+    @Test
+    void itShouldSendSameCredentialsForSameIsolationKey() throws IOException {
+        // tor may only share a circuit between connections with identical SOCKS credentials (IsolateSOCKSAuth)
+        for (String isolationKey : List.of("identity-1", "identity-1", "identity-2")) {
+            try (Socks5Socket socket = Socks5Socket.isolated(server.getAddress(), isolationKey)) {
+                socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS);
+            }
+        }
+
+        List<ConnectRequest> requests = server.getRequests();
+        assertThat(requests, hasSize(3));
+        assertThat("same key, same credentials", credentials(requests.get(1)), is(credentials(requests.get(0))));
+        assertThat("other key, other credentials", credentials(requests.get(2)), is(not(credentials(requests.get(0)))));
+    }
+
+    private static List<String> credentials(ConnectRequest request) {
+        return List.of(request.username(), request.password());
     }
 
     @Test
