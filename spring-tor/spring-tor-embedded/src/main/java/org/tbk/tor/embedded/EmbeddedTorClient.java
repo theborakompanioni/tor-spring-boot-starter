@@ -67,22 +67,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private static final Duration READY_POLL_INTERVAL = Duration.ofMillis(100);
 
-    /**
-     * How long Tor's bootstrap may make no progress before Tor is restarted. Tor sometimes keeps waiting for relays
-     * that do not answer, e.g. to connect, to complete the handshake or to send the relay descriptors it has asked
-     * for: it gives up on a stalled directory connection only after 5 minutes. After a restart, it usually continues
-     * within seconds on new connections, with the parts of the network directory it has downloaded so far.
-     */
-    static final Duration BOOTSTRAP_STALL_TIMEOUT = Duration.ofSeconds(60);
-
     // tor's bootstrap progress once it has connected to a relay (phase "conn_done")
     private static final int BOOTSTRAP_CONNECTED_TO_RELAY = 10;
-
-    // tor's bootstrap progress while it downloads the consensus of the network directory (phase "loading_status")
-    private static final int BOOTSTRAP_LOADING_CONSENSUS = 30;
-
-    // tor's bootstrap progress once it has the consensus (phase "loading_keys")
-    private static final int BOOTSTRAP_LOADED_CONSENSUS = 40;
 
     private static final String LOCK_FILE_NAME = ".tor-client.lock";
 
@@ -127,8 +113,9 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     /**
      * Starts Tor and waits until it has bootstrapped and is ready to route traffic.
      *
-     * <p>If Tor's bootstrap makes no progress for {@link #BOOTSTRAP_STALL_TIMEOUT}, e.g. because relays do not
-     * answer, Tor is restarted to try again on new connections, as long as the startup timeout allows.
+     * <p>If Tor's bootstrap makes no progress for {@link BootstrapStallPolicy#DEFAULT_STALL_TIMEOUT}, e.g. because
+     * relays do not answer, Tor is restarted to try again on new connections, as long as the startup timeout allows
+     * (see {@link BootstrapStallPolicy#restartAfterNoProgress(Duration)}).
      *
      * @param workingDirectory directory for Tor's executable, data and cache
      * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
@@ -147,7 +134,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         if (!leavesTimeForRestart(startupTimeout)) {
             log.warn("The startup timeout of {}s leaves no time to restart Tor if it gets stuck: it is restarted if its "
                     + "bootstrap makes no progress for {}s. Consider a longer startup timeout.",
-                    startupTimeout.toSeconds(), BOOTSTRAP_STALL_TIMEOUT.toSeconds());
+                    startupTimeout.toSeconds(), BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT.toSeconds());
         }
 
         File directory = workingDirectory.getAbsoluteFile().toPath().normalize().toFile();
@@ -156,7 +143,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         EmbeddedTorClient client = null;
         try {
             client = new EmbeddedTorClient(directory, createRuntime(directory, hiddenServices));
-            client.bootstrap(startupTimeout);
+            client.bootstrap(startupTimeout, BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
             return client;
         } catch (InterruptedException e) {
             stopOrRelease(client, directory);
@@ -282,14 +269,14 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     // whether Tor can be restarted within the startup timeout if it gets stuck (see awaitReady)
     static boolean leavesTimeForRestart(Duration startupTimeout) {
-        return startupTimeout.compareTo(BOOTSTRAP_STALL_TIMEOUT) > 0;
+        return startupTimeout.compareTo(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT) > 0;
     }
 
-    private void bootstrap(Duration timeout) throws InterruptedException {
+    private void bootstrap(Duration timeout, BootstrapStallPolicy stallPolicy) throws InterruptedException {
         long deadline = System.nanoTime() + timeout.toNanos();
         try {
             execute(Action.StartDaemon, deadline);
-            awaitReady(runtimeBootstrap(), deadline, Clock.SYSTEM);
+            awaitReady(runtimeBootstrap(), stallPolicy, deadline, Clock.SYSTEM);
         } catch (TimeoutException e) {
             throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap), e);
         }
@@ -334,7 +321,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
-     * The view of a starting Tor that {@link #awaitReady(Bootstrap, long, Clock)} needs.
+     * The view of a starting Tor that {@link #awaitReady(Bootstrap, BootstrapStallPolicy, long, Clock)} needs.
      */
     interface Bootstrap {
         boolean isReady();
@@ -369,29 +356,32 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     }
 
     /**
-     * Waits until Tor is ready, and restarts it whenever its bootstrap has made no progress for
-     * {@link #BOOTSTRAP_STALL_TIMEOUT}.
-     *
-     * <p>Except while Tor downloads the consensus: Tor reports no progress during this single download, which takes
-     * longer on a slow network, and a restart would start it from scratch.
+     * Waits until Tor is ready, and restarts it whenever the policy decides so.
      *
      * @throws TimeoutException if Tor is not ready by the deadline
      */
-    static void awaitReady(Bootstrap tor, long deadline, Clock clock) throws InterruptedException, TimeoutException {
+    static void awaitReady(Bootstrap tor, BootstrapStallPolicy policy, long deadline, Clock clock)
+            throws InterruptedException, TimeoutException {
+        long startedAt = clock.nanoTime();
         int progress = tor.progress();
-        long progressedAt = clock.nanoTime();
+        long progressedAt = startedAt;
+        int restarts = 0;
         while (!tor.isReady()) {
             long now = clock.nanoTime();
             if (now - deadline >= 0) {
                 throw new TimeoutException();
             }
             int currentProgress = tor.progress();
-            if (currentProgress != progress || isLoadingConsensus(currentProgress)) {
+            if (currentProgress != progress) {
                 progress = currentProgress;
                 progressedAt = now;
-            } else if (now - progressedAt >= BOOTSTRAP_STALL_TIMEOUT.toNanos()) {
-                log.warn("Tor's bootstrap has made no progress for {} (bootstrapped {}%): restarting Tor to try again "
-                        + "on new connections", BOOTSTRAP_STALL_TIMEOUT, progress);
+            }
+            BootstrapStatus status = new BootstrapStatus(progress, Duration.ofNanos(now - progressedAt),
+                    Duration.ofNanos(now - startedAt), restarts, Duration.ofNanos(deadline - now));
+            if (decide(policy, status) == BootstrapStallPolicy.Action.RESTART) {
+                restarts++;
+                log.warn("Restarting Tor as decided by the stall policy (bootstrapped {}%, no progress for {}, restart {})",
+                        progress, status.sinceLastProgress(), restarts);
                 tor.restart(deadline);
                 progress = tor.progress();
                 progressedAt = clock.nanoTime();
@@ -400,8 +390,17 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         }
     }
 
-    private static boolean isLoadingConsensus(int bootstrapProgress) {
-        return bootstrapProgress >= BOOTSTRAP_LOADING_CONSENSUS && bootstrapProgress < BOOTSTRAP_LOADED_CONSENSUS;
+    private static BootstrapStallPolicy.Action decide(BootstrapStallPolicy policy, BootstrapStatus status) {
+        BootstrapStallPolicy.Action action;
+        try {
+            action = policy.decide(status);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Could not start Tor: the stall policy failed", e);
+        }
+        if (action == null) {
+            throw new IllegalStateException("Could not start Tor: the stall policy returned no action");
+        }
+        return action;
     }
 
     static String notReadyMessage(Duration timeout, int bootstrapProgress) {

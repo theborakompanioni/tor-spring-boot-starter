@@ -31,6 +31,10 @@ class EmbeddedTorClientLifecycleIntegrationTest {
 
     private static final Duration STARTUP_TIMEOUT = Duration.ofSeconds(120);
 
+    // a real tor may stall: tests that start one restart it like the client does by default
+    private static final BootstrapStallPolicy DEFAULT_POLICY =
+            BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT);
+
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
     private static File workingDirectory(String name) {
         return new File("build/tmp/embedded-tor-lifecycle/" + name);
@@ -106,7 +110,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
 
             long deadline = System.nanoTime() + STARTUP_TIMEOUT.toNanos();
             tor.restart(deadline);
-            EmbeddedTorClient.awaitReady(tor, deadline, EmbeddedTorClient.Clock.SYSTEM);
+            EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, deadline, EmbeddedTorClient.Clock.SYSTEM);
 
             assertThat(tor.isReady(), is(true));
             assertThat(tor.progress(), is(100));
