@@ -22,6 +22,7 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.nio.channels.FileChannel;
@@ -66,6 +67,9 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     private static final int ONION_SERVICE_VERSION = 3;
 
     private static final Duration READY_POLL_INTERVAL = Duration.ofMillis(100);
+
+    // a healthy start can make no progress for several seconds, e.g. while it connects to its first relay
+    private static final Duration SHORTEST_SENSIBLE_STALL_TIMEOUT = Duration.ofSeconds(10);
 
     // tor's bootstrap progress once it has connected to a relay (phase "conn_done")
     private static final int BOOTSTRAP_CONNECTED_TO_RELAY = 10;
@@ -115,7 +119,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      *
      * <p>If Tor's bootstrap makes no progress for {@link BootstrapStallPolicy#DEFAULT_STALL_TIMEOUT}, e.g. because
      * relays do not answer, Tor is restarted to try again on new connections, as long as the startup timeout allows
-     * (see {@link BootstrapStallPolicy#restartAfterNoProgress(Duration)}).
+     * (see {@link BootstrapStallPolicy#restartAfterNoProgress(Duration)}). To decide otherwise, use
+     * {@link #start(File, List, Duration, BootstrapStallPolicy)}.
      *
      * @param workingDirectory directory for Tor's executable, data and cache
      * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
@@ -129,12 +134,44 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     public static EmbeddedTorClient start(File workingDirectory,
                                           List<HiddenServiceDefinition> hiddenServices,
                                           Duration startupTimeout) {
+        return start(workingDirectory, hiddenServices, startupTimeout,
+                BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
+    }
+
+    /**
+     * Starts Tor and waits until it has bootstrapped and is ready to route traffic.
+     *
+     * <p>While Tor is not ready, the given policy decides whether to keep waiting or to restart Tor, e.g. if its
+     * bootstrap is stuck, as long as the startup timeout allows.
+     *
+     * @param workingDirectory directory for Tor's executable, data and cache
+     * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
+     * @param startupTimeout   how long to wait for Tor to become ready
+     * @param stallPolicy      decides when a Tor that is not ready yet is restarted; asked on the calling thread
+     * @return a running client; close it to stop Tor
+     * @throws NullPointerException     if the startup timeout or the policy is null
+     * @throws IllegalArgumentException if a hidden service targets another address
+     * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, if the policy
+     *                                  throws or returns no action (the policy's exception is the cause), if the
+     *                                  calling thread is interrupted (its interrupt status is preserved), or if
+     *                                  the working directory is in use or was used with other onion services before
+     */
+    public static EmbeddedTorClient start(File workingDirectory,
+                                          List<HiddenServiceDefinition> hiddenServices,
+                                          Duration startupTimeout,
+                                          BootstrapStallPolicy stallPolicy) {
         requireNonNull(startupTimeout);
+        requireNonNull(stallPolicy, "stallPolicy");
         hiddenServices.forEach(EmbeddedTorClient::requireLocalTarget);
-        if (!leavesTimeForRestart(startupTimeout)) {
+        if (leavesNoTimeForRestart(startupTimeout, stallPolicy)) {
             log.warn("The startup timeout of {}s leaves no time to restart Tor if it gets stuck: it is restarted if its "
-                    + "bootstrap makes no progress for {}s. Consider a longer startup timeout.",
-                    startupTimeout.toSeconds(), BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT.toSeconds());
+                    + "bootstrap makes no progress for {}s. Consider a longer startup timeout or a shorter stall timeout.",
+                    seconds(startupTimeout), seconds(((RestartAfterNoProgress) stallPolicy).timeout()));
+        }
+        if (restartsHealthyTor(stallPolicy)) {
+            log.warn("The stall timeout of {} is very short: a Tor that starts normally can make no progress for longer, "
+                    + "so it may be restarted again and again and never become ready. Consider at least {}s.",
+                    seconds(((RestartAfterNoProgress) stallPolicy).timeout()), seconds(SHORTEST_SENSIBLE_STALL_TIMEOUT));
         }
 
         File directory = workingDirectory.getAbsoluteFile().toPath().normalize().toFile();
@@ -143,7 +180,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         EmbeddedTorClient client = null;
         try {
             client = new EmbeddedTorClient(directory, createRuntime(directory, hiddenServices));
-            client.bootstrap(startupTimeout, BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
+            client.bootstrap(startupTimeout, stallPolicy);
             return client;
         } catch (InterruptedException e) {
             stopOrRelease(client, directory);
@@ -267,9 +304,22 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         }
     }
 
-    // whether Tor can be restarted within the startup timeout if it gets stuck (see awaitReady)
-    static boolean leavesTimeForRestart(Duration startupTimeout) {
-        return startupTimeout.compareTo(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT) > 0;
+    // whether the startup timeout is too short for the built-in policy to ever restart a stuck Tor;
+    // what other policies intend is unknown
+    static boolean leavesNoTimeForRestart(Duration startupTimeout, BootstrapStallPolicy policy) {
+        return policy instanceof RestartAfterNoProgress restart && startupTimeout.compareTo(restart.timeout()) <= 0;
+    }
+
+    // a duration in seconds for log messages, e.g. "60", "1.5" or "0.1"
+    static String seconds(Duration duration) {
+        return BigDecimal.valueOf(duration.toMillis(), 3).stripTrailingZeros().toPlainString();
+    }
+
+    // whether the built-in policy restarts Tor so soon that a Tor that starts normally is restarted, too;
+    // what other policies intend is unknown
+    static boolean restartsHealthyTor(BootstrapStallPolicy policy) {
+        return policy instanceof RestartAfterNoProgress restart
+                && restart.timeout().compareTo(SHORTEST_SENSIBLE_STALL_TIMEOUT) < 0;
     }
 
     private void bootstrap(Duration timeout, BootstrapStallPolicy stallPolicy) throws InterruptedException {
