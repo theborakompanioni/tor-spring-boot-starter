@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.BufferedReader;
@@ -36,6 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class EmbeddedTorClientTest {
 
     private static final long SECOND = Duration.ofSeconds(1).toNanos();
+
+    private static final BootstrapStallPolicy DEFAULT_POLICY = BootstrapStallPolicy.restartAfterNoProgress(Duration.ofSeconds(60));
 
     private static HiddenServiceDefinition hiddenServiceTargeting(String host) {
         return HiddenServiceDefinition.builder()
@@ -188,7 +191,7 @@ class EmbeddedTorClientTest {
     void itShouldNotRestartTorThatIsReady() throws InterruptedException, TimeoutException {
         FakeTor tor = new FakeTor(_ -> 100).readyAt(0);
 
-        EmbeddedTorClient.awaitReady(tor, 60 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 60 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -210,7 +213,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(now -> now < 10 * SECOND ? 0 : stuckAt);
         tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 120 * SECOND, tor);
 
         // a minute after the last progress
         assertThat(tor.restarts, contains(stuckAt == 0 ? 60 * SECOND : 70 * SECOND));
@@ -221,7 +224,7 @@ class EmbeddedTorClientTest {
         // e.g. on a slow network: a step every 50 seconds
         FakeTor tor = new FakeTor(now -> 5 * (now / (50 * SECOND))).readyAt(900 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, 1000 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 1000 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -234,7 +237,7 @@ class EmbeddedTorClientTest {
         // and a restart would start the download from scratch
         FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : progress).readyAt(300 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, 400 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 400 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -245,7 +248,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(now -> now < 100 * SECOND ? 30 : 56);
         tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, 200 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor);
 
         assertThat(tor.restarts, contains(160 * SECOND));
     }
@@ -254,7 +257,7 @@ class EmbeddedTorClientTest {
     void itShouldRestartRepeatedlyUntilTheDeadline() {
         FakeTor tor = new FakeTor(_ -> 5);
 
-        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 200 * SECOND, tor));
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor));
 
         assertThat(tor.restarts, contains(60 * SECOND, 120 * SECOND, 180 * SECOND));
     }
@@ -263,9 +266,87 @@ class EmbeddedTorClientTest {
     void itShouldTimeOutWithoutRestartIfDeadlineHasPassed() {
         FakeTor tor = new FakeTor(_ -> 0);
 
-        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, 0, tor));
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 0, tor));
 
         assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldTellThePolicyTheBootstrapStatus() {
+        FakeTor tor = new FakeTor(now -> now < 10 * SECOND ? 0 : 56);
+        List<BootstrapStatus> asked = new ArrayList<>();
+
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, status -> {
+            asked.add(status);
+            return Action.WAIT;
+        }, 30 * SECOND, tor));
+
+        assertThat(asked.getFirst(), is(new BootstrapStatus(0, Duration.ZERO, Duration.ZERO, 0, Duration.ofSeconds(30))));
+        // the last poll before the deadline: 29.9s
+        assertThat(asked.getLast(), is(new BootstrapStatus(56, Duration.ofMillis(19_900), Duration.ofMillis(29_900), 0, Duration.ofMillis(100))));
+        assertThat(asked, hasSize(300));
+    }
+
+    @Test
+    void itShouldCountRestartsAndMeasureProgressAnewAfterARestart() {
+        FakeTor tor = new FakeTor(_ -> 5);
+        List<BootstrapStatus> asked = new ArrayList<>();
+
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, status -> {
+            asked.add(status);
+            return status.sinceLastProgress().compareTo(Duration.ofSeconds(10)) >= 0 ? Action.RESTART : Action.WAIT;
+        }, 35 * SECOND, tor));
+
+        assertThat(tor.restarts, contains(10 * SECOND, 20 * SECOND, 30 * SECOND));
+        assertThat(asked.getLast().restarts(), is(3));
+        // the poll after the first restart: 10.1s
+        BootstrapStatus afterFirstRestart = asked.get(101);
+        assertThat(afterFirstRestart.restarts(), is(1));
+        assertThat(afterFirstRestart.sinceLastProgress(), is(Duration.ofMillis(100)));
+        assertThat(afterFirstRestart.sinceStart(), is(Duration.ofMillis(10_100)));
+    }
+
+    @Test
+    void itShouldTimeOutIfPolicyAlwaysRestarts() {
+        FakeTor tor = new FakeTor(_ -> 5);
+
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, _ -> Action.RESTART, 5 * SECOND, tor));
+
+        assertThat(tor.restarts, hasSize(50));
+    }
+
+    @Test
+    void itShouldFailIfPolicyThrows() {
+        FakeTor tor = new FakeTor(_ -> 5);
+        IllegalArgumentException failure = new IllegalArgumentException("boom");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.awaitReady(tor, _ -> {
+            throw failure;
+        }, 60 * SECOND, tor));
+
+        assertThat(e.getMessage(), containsString("stall policy failed"));
+        assertThat(e.getCause(), is(sameInstance(failure)));
+        assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldFailIfPolicyReturnsNoAction() {
+        FakeTor tor = new FakeTor(_ -> 5);
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> EmbeddedTorClient.awaitReady(tor, _ -> null, 60 * SECOND, tor));
+
+        assertThat(e.getMessage(), containsString("stall policy returned no action"));
+        assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldNotAskThePolicyIfTorIsReady() throws InterruptedException, TimeoutException {
+        FakeTor tor = new FakeTor(_ -> 100).readyAt(0);
+
+        EmbeddedTorClient.awaitReady(tor, _ -> {
+            throw new AssertionError("not asked");
+        }, 60 * SECOND, tor);
     }
 
     @Test
