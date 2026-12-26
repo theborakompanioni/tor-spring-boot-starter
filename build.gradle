@@ -294,12 +294,15 @@ configure(subprojects.findAll { project ->
 // coverage of all tests (unit and integration tests) of all library modules: e.g. the embedded module is mostly
 // covered by integration tests, the hidden service module by tests of other modules.
 // `./gradlew jacocoAggregatedCoverageVerification` runs the tests if needed, reports are in spring-tor/build/reports.
+// with `-x test -x integrationTest` it uses the results of tests run before.
 project(':spring-tor') {
     def libraryModules = ['core', 'embedded', 'hidden-service', 'http', 'http-client', 'autoconfigure']
     def aggregate = { task ->
         libraryModules.each { name ->
             def module = project(":spring-tor:spring-tor-${name}")
-            task.executionData(module.tasks.withType(Test))
+            def tests = module.tasks.withType(Test)
+            task.executionData(tests) // only orders the tasks: the tests must also be a dependency
+            task.dependsOn(tests)
             task.sourceSets(module.sourceSets.main)
         }
     }
@@ -316,6 +319,14 @@ project(':spring-tor') {
     tasks.register('jacocoAggregatedCoverageVerification', JacocoCoverageVerification) {
         aggregate(it)
         dependsOn 'jacocoAggregatedReport' // a report helps to find what is not covered
+        // jacoco skips the verification if no execution data exist, e.g. if the tests have been excluded: fail instead
+        setOnlyIf { true }
+        def executionFiles = executionData
+        doFirst {
+            if (!executionFiles.any { it.exists() }) {
+                throw new GradleException('No test execution data: run the tests first, e.g. ./gradlew test integrationTest')
+            }
+        }
         violationRules {
             rule {
                 // slightly below the coverage reached: tests through the tor network take varying paths
