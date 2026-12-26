@@ -4,6 +4,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
@@ -334,5 +335,11 @@ class EmbeddedTorClientTest {
     })
     void itShouldIgnoreOtherDescriptorEvents(String event) {
         assertThat(EmbeddedTorClient.uploadedOnionAddress(event), is(Optional.empty()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PT30S, false", "PT60S, false", "PT61S, true", "PT120S, true"})
+    void itShouldTellWhetherStartupTimeoutLeavesTimeForRestart(Duration startupTimeout, boolean expected) {
+        assertThat(EmbeddedTorClient.leavesTimeForRestart(startupTimeout), is(expected));
     }
 }

@@ -141,6 +141,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                                           Duration startupTimeout) {
         requireNonNull(startupTimeout);
         hiddenServices.forEach(EmbeddedTorClient::requireLocalTarget);
+        if (!leavesTimeForRestart(startupTimeout)) {
+            log.warn("The startup timeout of {}s leaves no time to restart Tor if it gets stuck: it is restarted if it has "
+                    + "not started to download the network directory within {}s. Consider a longer startup timeout.",
+                    startupTimeout.toSeconds(), BOOTSTRAP_STALL_TIMEOUT.toSeconds());
+        }
 
         File directory = workingDirectory.getAbsoluteFile().toPath().normalize().toFile();
         acquire(directory, hiddenServices);
@@ -270,6 +275,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             runtime.unsubscribe(publicationObserver);
             release(workingDirectory);
         }
+    }
+
+    // whether Tor can be restarted within the startup timeout if it gets stuck (see awaitReady)
+    static boolean leavesTimeForRestart(Duration startupTimeout) {
+        return startupTimeout.compareTo(BOOTSTRAP_STALL_TIMEOUT) > 0;
     }
 
     private void bootstrap(Duration timeout) throws InterruptedException {
