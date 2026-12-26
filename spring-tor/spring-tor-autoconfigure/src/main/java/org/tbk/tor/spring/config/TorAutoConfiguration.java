@@ -9,14 +9,18 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.spring.config.TorAutoConfigProperties.EmbeddedProperties;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.ExternalProperties;
 
 import java.io.File;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 
 import static java.util.Objects.requireNonNull;
 
@@ -42,15 +46,38 @@ public class TorAutoConfiguration {
     @ConditionalOnProperty(value = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
     static class EmbeddedTorClientConfiguration {
 
+        /**
+         * Decides when a Tor that does not become ready is restarted. Define a bean of this type to decide otherwise.
+         *
+         * <p>Lazy: the settings are only checked if the policy is used, i.e. not with a user-defined tor client.
+         */
+        @Lazy
+        @Bean(name = "torBootstrapStallPolicy")
+        @ConditionalOnMissingBean(BootstrapStallPolicy.class)
+        BootstrapStallPolicy torBootstrapStallPolicy(TorAutoConfigProperties properties) {
+            EmbeddedProperties embedded = properties.getEmbedded();
+            if (!embedded.getRestartOnStall()) {
+                return BootstrapStallPolicy.neverRestart();
+            }
+            Duration stallTimeout = embedded.getStallTimeout();
+            if (stallTimeout.isZero() || stallTimeout.isNegative()) {
+                throw new IllegalArgumentException(
+                        "'org.tbk.tor.embedded.stall-timeout' must be greater than zero: " + stallTimeout);
+            }
+            return BootstrapStallPolicy.restartAfterNoProgress(stallTimeout);
+        }
+
         @Bean(name = "torClient", destroyMethod = "close")
         @ConditionalOnMissingBean(TorClient.class)
         @SuppressFBWarnings("PATH_TRAVERSAL_IN")
         EmbeddedTorClient embeddedTorClient(TorAutoConfigProperties properties,
-                                            ObjectProvider<HiddenServiceDefinition> hiddenServices) {
+                                            ObjectProvider<HiddenServiceDefinition> hiddenServices,
+                                            BootstrapStallPolicy stallPolicy) {
             return EmbeddedTorClient.start(
                     new File(properties.getWorkingDirectory()),
                     hiddenServices.orderedStream().toList(),
-                    properties.getStartupTimeout()
+                    properties.getStartupTimeout(),
+                    stallPolicy
             );
         }
     }

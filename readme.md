@@ -24,6 +24,9 @@ org.tbk.tor:
   working-directory: 'my-tor-directory' # the working directory for tor - default is `tor-working-dir`
   startup-timeout: 120s # max startup duration for tor to successfully start - default is `120s`
   mode: embedded # `embedded` runs tor as child process, `external` connects to a running tor - default is `embedded`
+  embedded:
+    restart-on-stall: true # restart tor if its bootstrap makes no progress - default is `true`
+    stall-timeout: 60s # how long tor's bootstrap may make no progress before tor is restarted - default is `60s`
 ```
 
 Things to know about the embedded Tor (`mode: embedded`):
@@ -33,10 +36,24 @@ Things to know about the embedded Tor (`mode: embedded`):
   context within the same JVM (e.g. Spring DevTools, cached test contexts) with other onion services,
   e.g. another `server.port`, requires another working directory.
 - Tor forwards onion service traffic to `127.0.0.1`: the web server must listen on `127.0.0.1` or on all interfaces.
-- If Tor's bootstrap makes no progress for 60 seconds, e.g. because relays do not answer, Tor is restarted to
-  try again on new connections (within `startup-timeout`); it keeps the parts of the network directory it has
-  downloaded so far. Except while it downloads the consensus (bootstrapped 30%): Tor reports no progress during
-  this download. A `startup-timeout` of 60 seconds or less leaves no time for a restart (a warning is logged).
+- If Tor's bootstrap makes no progress for 60 seconds (`embedded.stall-timeout`), e.g. because relays do not
+  answer, Tor is restarted to try again on new connections (within `startup-timeout`); it keeps the parts of the
+  network directory it has downloaded so far. Except while it downloads the consensus (bootstrapped 30%): Tor
+  reports no progress during this download. A `startup-timeout` that is not longer than the stall timeout leaves
+  no time for a restart, and a stall timeout below 10 seconds restarts a Tor that is starting normally (a warning
+  is logged for both). Set `embedded.restart-on-stall: false` to never restart Tor, or define a bean of type
+  `BootstrapStallPolicy` to decide yourself; the two properties have no effect then:
+  ```java
+  @Bean
+  BootstrapStallPolicy stallPolicy() {
+      // restart at most twice, after 30 seconds without progress
+      return status -> status.restarts() < 2
+              && !status.isDownloadingConsensus() // tor reports no progress during this download
+              && status.sinceLastProgress().toSeconds() >= 30
+              ? BootstrapStallPolicy.Action.RESTART
+              : BootstrapStallPolicy.Action.WAIT;
+  }
+  ```
 - Publishing an onion service takes a few seconds up to minutes after the start: `EmbeddedTorClient#isPublished`
   tells when it is done. Do not request an onion service before: Tor asks each directory responsible for it only
   once within 15 minutes, so it would seem unreachable for this time. The health indicator of onion services

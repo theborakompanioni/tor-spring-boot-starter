@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It restarts Tor if its bootstrap makes no progress for 60 seconds (e.g. because relays
   do not answer; a warning is logged if the startup timeout leaves no time for this), and refuses to start in a
   working directory that is in use by another process. The auto-configured `torClient` bean can be injected as `EmbeddedTorClient`.
+- add `BootstrapStallPolicy`: decides when a stalled embedded Tor is restarted. Configure the default with
+  `org.tbk.tor.embedded.restart-on-stall` (default `true`) and `org.tbk.tor.embedded.stall-timeout` (default `60s`),
+  or define a bean of this type; `EmbeddedTorClient.start` accepts a policy, too.
 - add `ExternalTorClient`, a `TorClient` for a Tor instance managed outside the application (e.g. a sidecar container)
 - add stream isolation: `SimpleTorHttpClientBuilder.tor(torClient, isolationKey)` and
   `SimpleTorHttpClient5Builder.tor(torClient, isolationKey)` create http clients whose connections Tor puts on

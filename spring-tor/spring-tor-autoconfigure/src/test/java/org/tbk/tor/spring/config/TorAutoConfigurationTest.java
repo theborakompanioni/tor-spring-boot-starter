@@ -15,23 +15,33 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.beans.factory.BeanCreationException;
+import org.springframework.context.ApplicationContext;
 import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.embedded.BootstrapStallPolicy;
+import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
+import org.tbk.tor.embedded.BootstrapStatus;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -293,7 +303,7 @@ class TorAutoConfigurationTest {
                 .build();
 
         this.contextRunner.withUserConfiguration(autoConfigClasses)
-                .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))
+                .withClassLoader(new FilteredClassLoader("org.tbk.tor.embedded"))
                 .withPropertyValues("org.tbk.tor.mode=external")
                 .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
                 .run(context -> {
@@ -323,7 +333,7 @@ class TorAutoConfigurationTest {
     @Test
     void startupFailsInEmbeddedModeWithoutEmbeddedModule() {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
-                .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))
+                .withClassLoader(new FilteredClassLoader("org.tbk.tor.embedded"))
                 .run(context -> {
                     // no tor client can be created: beans depending on it cannot be satisfied
                     assertThat(context.getStartupFailure(), is(notNullValue()));
@@ -338,11 +348,154 @@ class TorAutoConfigurationTest {
     @Test
     void externalModeWorksWithoutEmbeddedModule() {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
-                .withClassLoader(new FilteredClassLoader(EmbeddedTorClient.class))
+                .withClassLoader(new FilteredClassLoader("org.tbk.tor.embedded"))
                 .withPropertyValues("org.tbk.tor.mode=external")
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
                     assertThat(context.getBean(TorClient.class), is(instanceOf(ExternalTorClient.class)));
+                });
+    }
+
+    private static BootstrapStatus noProgressFor(Duration duration) {
+        return new BootstrapStatus(56, duration, duration, 0, Duration.ofMinutes(30));
+    }
+
+    // a user-defined tor client keeps the starter from starting tor
+    private ApplicationContextRunner withoutStartingTor() {
+        return this.contextRunner.withUserConfiguration(TorAutoConfiguration.class)
+                .withBean("myTorClient", TorClient.class, () -> new ExternalTorClient(new InetSocketAddress("127.0.0.1", 9999)));
+    }
+
+    // the default policy is created lazily: asking for it is what the embedded tor client does
+    private static BootstrapStallPolicy defaultStallPolicy(ApplicationContext context) {
+        return context.getBean("torBootstrapStallPolicy", BootstrapStallPolicy.class);
+    }
+
+    @Test
+    void itShouldRestartStalledTorAfterAMinuteByDefault() {
+        withoutStartingTor().run(context -> {
+            BootstrapStallPolicy policy = defaultStallPolicy(context);
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(59))), is(Action.WAIT));
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(60))), is(Action.RESTART));
+        });
+    }
+
+    @Test
+    void itShouldRestartStalledTorAfterTheConfiguredTimeout() {
+        withoutStartingTor().withPropertyValues("org.tbk.tor.embedded.stall-timeout=20s").run(context -> {
+            BootstrapStallPolicy policy = defaultStallPolicy(context);
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(19))), is(Action.WAIT));
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(20))), is(Action.RESTART));
+        });
+    }
+
+    @Test
+    void itShouldNotRestartStalledTorIfDisabled() {
+        withoutStartingTor().withPropertyValues(
+                "org.tbk.tor.embedded.restart-on-stall=false",
+                "org.tbk.tor.embedded.stall-timeout=0s" // not used
+        ).run(context -> {
+            BootstrapStallPolicy policy = defaultStallPolicy(context);
+            assertThat(policy.decide(noProgressFor(Duration.ofMinutes(10))), is(Action.WAIT));
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0s", "-5s"})
+    void itShouldRejectNonPositiveStallTimeout(String stallTimeout) {
+        withoutStartingTor().withPropertyValues("org.tbk.tor.embedded.stall-timeout=" + stallTimeout).run(context -> {
+            BeanCreationException e = assertThrows(BeanCreationException.class, () -> defaultStallPolicy(context));
+            assertThat(Throwables.getRootCause(e).getMessage(),
+                    containsString("'org.tbk.tor.embedded.stall-timeout' must be greater than zero"));
+        });
+    }
+
+    @Test
+    void startupFailsBeforeStartingTorIfStallTimeoutIsNotPositive() {
+        Path workingDirectory = Path.of("build/tmp/tor-autoconfiguration-test/invalid-stall-timeout-" + System.nanoTime());
+
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues(
+                        "org.tbk.tor.working-directory=" + workingDirectory,
+                        "org.tbk.tor.embedded.stall-timeout=0s")
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(notNullValue()));
+                    String messages = Throwables.getCausalChain(context.getStartupFailure()).stream()
+                            .map(Throwable::getMessage)
+                            .toList()
+                            .toString();
+                    assertThat(messages, containsString("'org.tbk.tor.embedded.stall-timeout' must be greater than zero"));
+                    assertThat("tor has not been started", Files.exists(workingDirectory), is(false));
+                });
+    }
+
+    @Test
+    void itShouldIgnoreStallSettingsIfUserDefinesTorClient() {
+        withoutStartingTor().withPropertyValues("org.tbk.tor.embedded.stall-timeout=0s").run(context -> {
+            assertThat(context.getStartupFailure(), is(nullValue()));
+            assertThat("the unused default policy is not created",
+                    context.getBeanFactory().containsSingleton("torBootstrapStallPolicy"), is(false));
+        });
+    }
+
+    @Test
+    void itShouldBackOffIfUserDefinesStallPolicy() {
+        BootstrapStallPolicy userDefined = _ -> Action.WAIT;
+
+        withoutStartingTor()
+                .withPropertyValues("org.tbk.tor.embedded.stall-timeout=0s") // has no effect with a user-defined policy
+                .withBean("myStallPolicy", BootstrapStallPolicy.class, () -> userDefined)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.containsBean("torBootstrapStallPolicy"), is(false));
+                    assertThat(context.getBean(BootstrapStallPolicy.class), is(sameInstance(userDefined)));
+                });
+    }
+
+    @Test
+    void itShouldNotCreateStallPolicyInExternalMode() {
+        this.contextRunner.withUserConfiguration(TorAutoConfiguration.class)
+                .withPropertyValues("org.tbk.tor.mode=external", "org.tbk.tor.embedded.stall-timeout=0s") // has no effect
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.getBeansOfType(BootstrapStallPolicy.class).values(), is(empty()));
+                });
+    }
+
+    @Test
+    void itShouldNotDependOnTheOptionalEmbeddedModule() throws IOException, URISyntaxException {
+        // the auto-configuration and the properties (with their nested classes) are loaded in external mode, too,
+        // where the embedded module may be absent: only the nested EmbeddedTorClientConfiguration may refer to it
+        File classes = new File(TorAutoConfigProperties.class.getResource("TorAutoConfigProperties.class").toURI()).getParentFile();
+        File[] classFiles = classes.listFiles((_, name) -> name.equals("TorAutoConfiguration.class")
+                || (name.startsWith("TorAutoConfigProperties") && name.endsWith(".class")));
+        assertThat("properties and their nested classes are found", classFiles, is(arrayWithSize(greaterThan(5))));
+
+        for (File classFile : classFiles) {
+            String constants = Files.readString(classFile.toPath(), StandardCharsets.ISO_8859_1);
+            assertThat(classFile.getName() + " refers to the embedded module",
+                    constants.contains("org/tbk/tor/embedded/"), is(false));
+        }
+    }
+
+    @Test
+    void itShouldStartTorWithUserDefinedStallPolicy() {
+        // a real tor may stall: restart it like the default policy does
+        BootstrapStallPolicy builtIn = BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT);
+        AtomicInteger asked = new AtomicInteger();
+        BootstrapStallPolicy userDefined = status -> {
+            asked.incrementAndGet();
+            return builtIn.decide(status);
+        };
+
+        this.contextRunner.withUserConfiguration(autoConfigClasses)
+                .withPropertyValues(
+                        workingDirectory("stall-policy"),
+                        "org.tbk.tor.embedded.stall-timeout=0s") // has no effect with a user-defined policy
+                .withBean("myStallPolicy", BootstrapStallPolicy.class, () -> userDefined)
+                .run(context -> {
+                    assertThat(context.getBean(TorClient.class), is(instanceOf(EmbeddedTorClient.class)));
+                    assertThat("asked while tor was starting", asked.get(), is(greaterThan(0)));
                 });
     }
 }

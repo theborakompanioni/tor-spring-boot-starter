@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
+import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.HiddenServiceProperties;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.Mode;
 
@@ -59,6 +60,32 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.getMode(), is(Mode.EMBEDDED));
             assertThat(properties.getExternal().getSocksHost(), is("127.0.0.1"));
             assertThat(properties.getExternal().getSocksPort(), is(9050));
+            assertThat(properties.getEmbedded().getRestartOnStall(), is(true));
+            assertThat("the default of the embedded module",
+                    properties.getEmbedded().getStallTimeout(), is(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
+        });
+    }
+
+    @Test
+    void itShouldBindEmbeddedSettings() {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.embedded.restart-on-stall=false",
+                "org.tbk.tor.embedded.stall-timeout=20"
+        ).run(context -> {
+            assertThat(context.getStartupFailure(), is(nullValue()));
+
+            TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
+            assertThat(properties.getEmbedded().getRestartOnStall(), is(false));
+            assertThat("a number without unit is seconds", properties.getEmbedded().getStallTimeout(), is(Duration.ofSeconds(20)));
+        });
+    }
+
+    @Test
+    void itShouldBindStallTimeoutWithoutJudgingIt() {
+        // it is judged where it is used (see TorAutoConfigurationTest): not at all with a user-defined policy or tor client
+        this.contextRunner.withPropertyValues("org.tbk.tor.embedded.stall-timeout=0s").run(context -> {
+            assertThat(context.getStartupFailure(), is(nullValue()));
+            assertThat(context.getBean(TorAutoConfigProperties.class).getEmbedded().getStallTimeout(), is(Duration.ZERO));
         });
     }
 

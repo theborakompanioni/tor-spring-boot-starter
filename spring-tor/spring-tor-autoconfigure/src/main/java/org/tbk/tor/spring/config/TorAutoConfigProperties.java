@@ -37,6 +37,8 @@ public class TorAutoConfigProperties implements Validator {
 
     private static final ExternalProperties DEFAULT_EXTERNAL = new ExternalProperties(null, null);
 
+    private static final EmbeddedProperties DEFAULT_EMBEDDED = new EmbeddedProperties(null, null);
+
     /**
      * How Tor is provided to the application.
      */
@@ -70,6 +72,8 @@ public class TorAutoConfigProperties implements Validator {
 
     private ExternalProperties external;
 
+    private EmbeddedProperties embedded;
+
     public String getWorkingDirectory() {
         return requireNonNullElse(workingDirectory, DEFAULT_WORKING_DIRECTORY);
     }
@@ -100,6 +104,10 @@ public class TorAutoConfigProperties implements Validator {
 
     public ExternalProperties getExternal() {
         return requireNonNullElse(external, DEFAULT_EXTERNAL);
+    }
+
+    public EmbeddedProperties getEmbedded() {
+        return requireNonNullElse(embedded, DEFAULT_EMBEDDED);
     }
 
     @Override
@@ -143,6 +151,37 @@ public class TorAutoConfigProperties implements Validator {
 
         public int getSocksPort() {
             return requireNonNullElse(socksPort, DEFAULT_SOCKS_PORT);
+        }
+    }
+
+    /**
+     * Settings of the Tor that runs as a child process of the application.
+     * Only used in mode {@link Mode#EMBEDDED}.
+     */
+    @Getter
+    @AllArgsConstructor(onConstructor = @__(@ConstructorBinding))
+    public static class EmbeddedProperties {
+        private static final boolean DEFAULT_RESTART_ON_STALL = true;
+        // the same as the default of the embedded module, which is optional: do not reference its classes here
+        private static final Duration DEFAULT_STALL_TIMEOUT = Duration.ofSeconds(60);
+
+        /**
+         * Whether Tor is restarted if its bootstrap makes no progress.
+         */
+        private Boolean restartOnStall;
+
+        /**
+         * How long Tor's bootstrap may make no progress before Tor is restarted. Must be greater than zero.
+         */
+        @DurationUnit(ChronoUnit.SECONDS)
+        private Duration stallTimeout;
+
+        public boolean getRestartOnStall() {
+            return requireNonNullElse(restartOnStall, DEFAULT_RESTART_ON_STALL);
+        }
+
+        public Duration getStallTimeout() {
+            return requireNonNullElse(stallTimeout, DEFAULT_STALL_TIMEOUT);
         }
     }
 
