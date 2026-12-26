@@ -13,6 +13,8 @@ import java.time.Duration;
  * so far, and {@link BootstrapStatus#sinceLastProgress()} starts over. Note that Tor reports no progress while it
  * downloads the consensus (see {@link BootstrapStatus#isDownloadingConsensus()}): a restart starts this download
  * from scratch.
+ *
+ * @see EmbeddedTorClient#start(java.io.File, java.util.List, Duration, BootstrapStallPolicy)
  */
 @FunctionalInterface
 public interface BootstrapStallPolicy {
@@ -53,7 +55,8 @@ public interface BootstrapStallPolicy {
      * 5 minutes. After a restart, it usually continues within seconds on new connections.
      *
      * @param timeout how long Tor's bootstrap may make no progress; a healthy start can make no progress for
-     *                several seconds, so a timeout below 10 seconds restarts it, too
+     *                several seconds, so a timeout below 10 seconds restarts it, too ({@link EmbeddedTorClient}
+     *                logs a warning when it is started with such a policy)
      * @return the policy
      * @throws NullPointerException     if the timeout is null
      * @throws IllegalArgumentException if the timeout is zero or negative

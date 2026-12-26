@@ -445,9 +445,49 @@ class EmbeddedTorClientTest {
         assertThat(EmbeddedTorClient.uploadedOnionAddress(event), is(Optional.empty()));
     }
 
+    @Test
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
+    void itShouldRejectMissingStallPolicyBeforeUsingTheWorkingDirectory() {
+        File workingDirectory = new File("build/tmp/embedded-tor-client-test/missing-policy-" + System.nanoTime());
+
+        NullPointerException e = assertThrows(NullPointerException.class,
+                () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(60), null));
+
+        assertThat(e.getMessage(), containsString("stallPolicy"));
+        assertThat("working directory is untouched", workingDirectory.exists(), is(false));
+    }
+
     @ParameterizedTest
-    @CsvSource({"PT30S, false", "PT60S, false", "PT61S, true", "PT120S, true"})
-    void itShouldTellWhetherStartupTimeoutLeavesTimeForRestart(Duration startupTimeout, boolean expected) {
-        assertThat(EmbeddedTorClient.leavesTimeForRestart(startupTimeout), is(expected));
+    @CsvSource({"PT30S, PT60S, true", "PT60S, PT60S, true", "PT61S, PT60S, false", "PT20S, PT20S, true", "PT30S, PT20S, false"})
+    void itShouldTellWhetherStartupTimeoutLeavesNoTimeForRestart(Duration startupTimeout, Duration stallTimeout, boolean expected) {
+        BootstrapStallPolicy policy = BootstrapStallPolicy.restartAfterNoProgress(stallTimeout);
+
+        assertThat(EmbeddedTorClient.leavesNoTimeForRestart(startupTimeout, policy), is(expected));
+    }
+
+    @Test
+    void itShouldNotJudgeTheStartupTimeoutForOtherPolicies() {
+        assertThat(EmbeddedTorClient.leavesNoTimeForRestart(Duration.ofSeconds(1), BootstrapStallPolicy.neverRestart()), is(false));
+        assertThat(EmbeddedTorClient.leavesNoTimeForRestart(Duration.ofSeconds(1), _ -> Action.RESTART), is(false));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PT60S, 60", "PT2M, 120", "PT1.5S, 1.5", "PT0.1S, 0.1", "PT0S, 0", "PT10S, 10"})
+    void itShouldTellDurationsInSecondsWithoutCuttingOffFractions(Duration duration, String expected) {
+        assertThat(EmbeddedTorClient.seconds(duration), is(expected));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PT0.1S, true", "PT1S, true", "PT9.999S, true", "PT10S, false", "PT60S, false"})
+    void itShouldTellWhetherStallTimeoutRestartsAHealthyTor(Duration stallTimeout, boolean expected) {
+        BootstrapStallPolicy policy = BootstrapStallPolicy.restartAfterNoProgress(stallTimeout);
+
+        assertThat(EmbeddedTorClient.restartsHealthyTor(policy), is(expected));
+    }
+
+    @Test
+    void itShouldNotJudgeTheStallTimeoutOfOtherPolicies() {
+        assertThat(EmbeddedTorClient.restartsHealthyTor(BootstrapStallPolicy.neverRestart()), is(false));
+        assertThat(EmbeddedTorClient.restartsHealthyTor(_ -> Action.RESTART), is(false));
     }
 }

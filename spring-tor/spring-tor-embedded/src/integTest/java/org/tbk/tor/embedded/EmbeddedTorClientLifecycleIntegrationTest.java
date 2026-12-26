@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -116,6 +117,38 @@ class EmbeddedTorClientLifecycleIntegrationTest {
             assertThat(tor.progress(), is(100));
             // a new tor process has chosen a new free port ("auto"): the client provides the current one
             assertThat("tor has been restarted", client.getSocksAddress().getPort(), is(not(socksPortBeforeRestart)));
+        }
+    }
+
+    @Test
+    void itShouldAskTheGivenStallPolicyWhileStarting() {
+        AtomicInteger asked = new AtomicInteger();
+        BootstrapStallPolicy policy = status -> {
+            asked.incrementAndGet();
+            return DEFAULT_POLICY.decide(status);
+        };
+
+        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory("stall-policy"), List.of(), STARTUP_TIMEOUT, policy)) {
+            assertThat(client.getSocksAddress(), is(notNullValue()));
+            assertThat(asked.get(), is(greaterThan(0)));
+        }
+    }
+
+    @Test
+    void itShouldFailAndReleaseWorkingDirectoryIfStallPolicyThrows() {
+        File workingDirectory = workingDirectory("stall-policy-throws");
+        IllegalArgumentException failure = new IllegalArgumentException("boom");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT, _ -> {
+                    throw failure;
+                }));
+        assertThat(e.getMessage(), containsString("stall policy failed"));
+        assertThat(e.getCause(), is(sameInstance(failure)));
+
+        // the working directory has been released and tor stopped: it can be started again
+        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+            assertThat(client.getSocksAddress(), is(notNullValue()));
         }
     }
 
