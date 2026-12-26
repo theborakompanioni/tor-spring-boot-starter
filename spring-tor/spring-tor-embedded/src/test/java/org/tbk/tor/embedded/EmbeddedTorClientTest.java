@@ -316,6 +316,39 @@ class EmbeddedTorClientTest {
     }
 
     @Test
+    void itShouldTellHowOftenTorWasRestartedIfItTimesOut() {
+        FakeTor tor = new FakeTor(_ -> 5);
+
+        EmbeddedTorClient.BootstrapTimeoutException e = assertThrows(EmbeddedTorClient.BootstrapTimeoutException.class,
+                () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor));
+
+        assertThat(e.restarts(), is(3));
+    }
+
+    @Test
+    void itShouldTellThatTorWasNotRestartedIfItTimesOut() {
+        FakeTor tor = new FakeTor(_ -> 5);
+
+        EmbeddedTorClient.BootstrapTimeoutException e = assertThrows(EmbeddedTorClient.BootstrapTimeoutException.class,
+                () -> EmbeddedTorClient.awaitReady(tor, BootstrapStallPolicy.neverRestart(), 200 * SECOND, tor));
+
+        assertThat(e.restarts(), is(0));
+    }
+
+    @Test
+    void itShouldCountTheRestartThatTimesOut() {
+        TimeoutException failure = new TimeoutException("restart timed out");
+        FakeTor tor = new FakeTor(_ -> 5).failingToRestartWith(failure);
+
+        EmbeddedTorClient.BootstrapTimeoutException e = assertThrows(EmbeddedTorClient.BootstrapTimeoutException.class,
+                () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor));
+
+        assertThat(e.restarts(), is(1));
+        assertThat(e.getCause(), is(sameInstance(failure)));
+        assertThat(tor.restarts, contains(60 * SECOND));
+    }
+
+    @Test
     void itShouldFailIfPolicyThrows() {
         FakeTor tor = new FakeTor(_ -> 5);
         IllegalArgumentException failure = new IllegalArgumentException("boom");
@@ -351,15 +384,30 @@ class EmbeddedTorClientTest {
 
     @Test
     void itShouldExplainWhyTorIsNotReady() {
-        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 5), allOf(
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 5, 0), allOf(
                 containsString("did not become ready within PT2M"),
                 containsString("bootstrapped 5%"),
                 containsString("could not connect to any relay")
         ));
-        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45), allOf(
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45, 0), allOf(
                 containsString("bootstrapped 45%"),
                 not(containsString("relay"))
         ));
+    }
+
+    @Test
+    void itShouldNotMentionRestartsIfTorWasNotRestarted() {
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45, 0),
+                is("Tor did not become ready within PT2M: bootstrapped 45%"));
+    }
+
+    @Test
+    void itShouldTellHowOftenTorWasRestartedWhenExplainingWhyItIsNotReady() {
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45, 1),
+                is("Tor did not become ready within PT2M: bootstrapped 45% after 1 restart"));
+        assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 5, 2),
+                is("Tor did not become ready within PT2M: bootstrapped 5% after 2 restarts, "
+                        + "could not connect to any relay (is the network unavailable or is Tor blocked?)"));
     }
 
     /**
@@ -372,6 +420,7 @@ class EmbeddedTorClientTest {
         private LongUnaryOperator progressAt;
         private Runnable onRestart = () -> {
         };
+        private TimeoutException restartFailure;
 
         FakeTor(LongUnaryOperator progressAt) {
             this.progressAt = progressAt;
@@ -379,6 +428,11 @@ class EmbeddedTorClientTest {
 
         FakeTor readyAt(long time) {
             this.readyAt = time;
+            return this;
+        }
+
+        FakeTor failingToRestartWith(TimeoutException failure) {
+            this.restartFailure = failure;
             return this;
         }
 
@@ -398,9 +452,12 @@ class EmbeddedTorClientTest {
         }
 
         @Override
-        public void restart(long deadline) {
+        public void restart(long deadline) throws TimeoutException {
             restarts.add(now);
             onRestart.run();
+            if (restartFailure != null) {
+                throw restartFailure;
+            }
         }
 
         @Override
