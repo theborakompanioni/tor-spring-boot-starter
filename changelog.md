@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - add module `spring-tor-embedded` with `EmbeddedTorClient`, a `TorClient` that runs Tor via
   [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported).
-  It restarts Tor if it has not started to download the network directory within 60 seconds (e.g. because relays
+  It restarts Tor if its bootstrap makes no progress for 60 seconds (e.g. because relays
   do not answer; a warning is logged if the startup timeout leaves no time for this), and refuses to start in a
   working directory that is in use by another process. The auto-configured `torClient` bean can be injected as `EmbeddedTorClient`.
 - add `ExternalTorClient`, a `TorClient` for a Tor instance managed outside the application (e.g. a sidecar container)

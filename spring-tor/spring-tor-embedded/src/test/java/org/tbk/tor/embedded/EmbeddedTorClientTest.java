@@ -198,29 +198,56 @@ class EmbeddedTorClientTest {
             0, // starting
             5, // connecting to a relay
             14, // handshaking with a relay
-            29 // last progress before downloading the network directory
+            29, // last progress before downloading the consensus
+            40, // downloading the certificates of the directory authorities
+            45, // asking for relay descriptors
+            56, // downloading relay descriptors
+            80, // connecting to a relay to build circuits
+            95 // building a circuit
     })
-    void itShouldRestartTorThatDoesNotStartToDownloadTheNetworkDirectory(int stuckAt)
-            throws InterruptedException, TimeoutException {
-        // stuck until restarted, then ready within seconds
-        FakeTor tor = new FakeTor(_ -> stuckAt);
+    void itShouldRestartTorThatMakesNoProgress(int stuckAt) throws InterruptedException, TimeoutException {
+        // gets there within seconds, then stuck until restarted, then ready within seconds
+        FakeTor tor = new FakeTor(now -> now < 10 * SECOND ? 0 : stuckAt);
         tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
         EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
 
-        assertThat(tor.restarts, contains(60 * SECOND));
+        // a minute after the last progress
+        assertThat(tor.restarts, contains(stuckAt == 0 ? 60 * SECOND : 70 * SECOND));
+    }
+
+    @Test
+    void itShouldNotRestartTorThatMakesProgressSlowly() throws InterruptedException, TimeoutException {
+        // e.g. on a slow network: a step every 50 seconds
+        FakeTor tor = new FakeTor(now -> 5 * (now / (50 * SECOND))).readyAt(900 * SECOND);
+
+        EmbeddedTorClient.awaitReady(tor, 1000 * SECOND, tor);
+
+        assertThat(tor.restarts, is(empty()));
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {30, 45, 80})
-    void itShouldNotRestartTorThatIsDownloadingTheNetworkDirectory(int progress)
+    @ValueSource(ints = {30, 39})
+    void itShouldNotRestartTorThatIsDownloadingTheConsensus(int progress)
             throws InterruptedException, TimeoutException {
-        // downloading the network directory (or building circuits) for longer than a minute, e.g. on a slow network
-        FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : progress).readyAt(100 * SECOND);
+        // tor reports no progress while it downloads the consensus: that takes longer than a minute on a slow network,
+        // and a restart would start the download from scratch
+        FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : progress).readyAt(300 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, 120 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, 400 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
+    }
+
+    @Test
+    void itShouldRestartTorThatMakesNoProgressAfterDownloadingTheConsensus() throws InterruptedException, TimeoutException {
+        // the time it takes to download the consensus does not count
+        FakeTor tor = new FakeTor(now -> now < 100 * SECOND ? 30 : 56);
+        tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
+
+        EmbeddedTorClient.awaitReady(tor, 200 * SECOND, tor);
+
+        assertThat(tor.restarts, contains(160 * SECOND));
     }
 
     @Test
