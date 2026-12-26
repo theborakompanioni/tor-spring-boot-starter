@@ -22,7 +22,7 @@ org.tbk.tor:
   enabled: true  # whether auto-config should run - default is `true`
   auto-publish-enabled: true # auto publish the web port as hidden service - default is `true`
   working-directory: 'my-tor-directory' # the working directory for tor - default is `tor-working-dir`
-  startup-timeout: 30s # max startup duration for tor to successfully start - default is `120s`
+  startup-timeout: 120s # max startup duration for tor to successfully start - default is `120s`
   mode: embedded # `embedded` runs tor as child process, `external` connects to a running tor - default is `embedded`
 ```
 
@@ -34,7 +34,8 @@ Things to know about the embedded Tor (`mode: embedded`):
   e.g. another `server.port`, requires another working directory.
 - Tor forwards onion service traffic to `127.0.0.1`: the web server must listen on `127.0.0.1` or on all interfaces.
 - If Tor has not started to download the network directory (bootstrapped 30%) within 60 seconds, e.g. because
-  relays do not answer, it is restarted to try other relays (within `startup-timeout`).
+  relays do not answer, it is restarted to try other relays (within `startup-timeout`). A `startup-timeout` of
+  60 seconds or less leaves no time for a restart.
 - Publishing an onion service takes a few seconds up to minutes after the start: `EmbeddedTorClient#isPublished`
   tells when it is done. Do not request an onion service before: Tor asks each directory responsible for it only
   once within 15 minutes, so it would seem unreachable for this time. The health indicator of onion services
