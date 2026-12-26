@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# a newer push to a pull request cancels its running build; every commit on master/devel is built
+# (a group per commit: github drops queued runs of the same group even without cancel-in-progress)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
 
   validation:
