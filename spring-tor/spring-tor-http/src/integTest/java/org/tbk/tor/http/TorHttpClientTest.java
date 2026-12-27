@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.RetryingTest;
 import org.tbk.tor.embedded.EmbeddedTorClient;
+import org.tbk.tor.embedded.TorCacheSeed;
 
 import java.io.File;
 import java.io.IOException;
@@ -39,7 +40,7 @@ class TorHttpClientTest {
 
     @BeforeEach
     void setUp() {
-        File workingDirectory = new File("build/tmp/tor-working-dir");
+        File workingDirectory = TorCacheSeed.seed(new File("build/tmp/tor-working-dir"));
         this.torClient = EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(120));
 
         HttpClientBuilder torHttpClientBuilder = SimpleTorHttpClientBuilder.tor(this.torClient);

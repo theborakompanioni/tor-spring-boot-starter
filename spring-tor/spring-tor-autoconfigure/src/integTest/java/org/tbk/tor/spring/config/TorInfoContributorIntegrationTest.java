@@ -1,6 +1,7 @@
 package org.tbk.tor.spring.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
@@ -12,6 +13,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.tbk.tor.embedded.TorCacheSeed;
+
+import java.io.File;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,6 +31,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "management.endpoints.web.exposure.include=info"
 })
 class TorInfoContributorIntegrationTest {
+
+    // the default working directory, with the directory of the tor network: tor only has to connect
+    @BeforeAll
+    static void seedTorCache() {
+        TorCacheSeed.seed(new File("tor-working-dir"));
+    }
 
     @SpringBootApplication
     public static class HiddenServiceTestApplication {

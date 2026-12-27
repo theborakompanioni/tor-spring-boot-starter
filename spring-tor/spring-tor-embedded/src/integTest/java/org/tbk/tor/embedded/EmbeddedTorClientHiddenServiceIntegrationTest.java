@@ -38,7 +38,7 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
 
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
     private static File workingDirectory(String name) {
-        return new File("build/tmp/embedded-tor-hidden-service/" + name);
+        return TorCacheSeed.seed(new File("build/tmp/embedded-tor-hidden-service/" + name));
     }
 
     private static HiddenServiceDefinition hiddenService(File directory, int port) {

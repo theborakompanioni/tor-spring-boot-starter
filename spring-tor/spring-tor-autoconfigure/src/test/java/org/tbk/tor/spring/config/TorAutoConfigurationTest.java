@@ -2,6 +2,7 @@ package org.tbk.tor.spring.config;
 
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
 import org.tbk.tor.embedded.BootstrapStatus;
 import org.tbk.tor.embedded.EmbeddedTorClient;
+import org.tbk.tor.embedded.TorCacheSeed;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
 
@@ -75,8 +77,10 @@ class TorAutoConfigurationTest {
 
     // kmp-tor fixes the configuration of a working directory when tor is started the first time in a JVM,
     // hence tests that start tor with different hidden services must use separate working directories.
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
     private static String workingDirectory(String name) {
-        return "org.tbk.tor.working-directory=build/tmp/tor-autoconfiguration-test/" + name;
+        File directory = TorCacheSeed.seed(new File("build/tmp/tor-autoconfiguration-test/" + name));
+        return "org.tbk.tor.working-directory=" + directory.getPath();
     }
 
     private static ServerProperties serverProperties() {

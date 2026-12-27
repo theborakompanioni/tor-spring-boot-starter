@@ -3,6 +3,7 @@ package org.tbk.tor.spring.config;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.http.impl.client.DefaultServiceUnavailableRetryStrategy;
 import org.hamcrest.core.CombinableMatcher;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
@@ -17,7 +18,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.tbk.tor.embedded.TorCacheSeed;
 import org.tbk.tor.spring.config.TorHttpClientAutoConfiguration.TorHttpClientBuilderCustomizer;
+
+import java.io.File;
 
 import static org.hamcrest.CoreMatchers.either;
 import static org.hamcrest.Matchers.is;
@@ -41,6 +45,12 @@ class EnabledHiddenServiceHealthIndicatorIntegrationTest {
             .or(is(Status.DOWN.getCode()));
     private static final CombinableMatcher<Integer> statusOkOrUnavailableMatcher = either(is(WebEndpointResponse.STATUS_OK))
             .or(is(WebEndpointResponse.STATUS_SERVICE_UNAVAILABLE));
+
+    // the default working directory, with the directory of the tor network: tor only has to connect
+    @BeforeAll
+    static void seedTorCache() {
+        TorCacheSeed.seed(new File("tor-working-dir"));
+    }
 
     @SpringBootApplication
     public static class HiddenServiceTestApplication {
