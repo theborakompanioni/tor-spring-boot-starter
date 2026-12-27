@@ -46,7 +46,7 @@ class EmbeddedTorClientStreamIsolationIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        this.sut = EmbeddedTorClient.start(WORKING_DIRECTORY, List.of(), Duration.ofSeconds(120));
+        this.sut = EmbeddedTorClient.start(TorCacheSeed.seed(WORKING_DIRECTORY), List.of(), Duration.ofSeconds(120));
     }
 
     @AfterEach

@@ -8,6 +8,7 @@ import org.apache.http.client.utils.URIBuilder;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.util.EntityUtils;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -15,8 +16,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.EmbeddedTorClient;
+import org.tbk.tor.embedded.TorCacheSeed;
 import org.tbk.tor.hs.HiddenServiceDefinition;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -40,6 +43,12 @@ import static org.hamcrest.Matchers.*;
 class TorExampleApplicationTest {
 
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+
+    // the default working directory, with the directory of the tor network: tor only has to connect
+    @BeforeAll
+    static void seedTorCache() {
+        TorCacheSeed.seed(new File("tor-working-dir"));
+    }
 
     @Autowired(required = false)
     private TorClient torClient;

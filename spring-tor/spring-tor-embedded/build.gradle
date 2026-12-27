@@ -1,5 +1,6 @@
 plugins {
     id 'java'
+    id 'java-test-fixtures'
 }
 
 description = 'tor embedded package'
@@ -11,8 +12,15 @@ dependencies {
     implementation libs.kmp.tor.runtime
     implementation libs.kmp.tor.resource.exec
 
+    testFixturesImplementation 'org.slf4j:slf4j-api'
+
+    integTestImplementation testFixtures(project(':spring-tor:spring-tor-embedded'))
     integTestImplementation project(':spring-tor:spring-tor-http-client')
 
     // retries tests that fail with network errors of the real tor network
     integTestImplementation libs.junit.pioneer
 }
+
+// test fixtures are shared between modules of this project only: do not publish them
+components.java.withVariantsFromConfiguration(configurations.testFixturesApiElements) { skip() }
+components.java.withVariantsFromConfiguration(configurations.testFixturesRuntimeElements) { skip() }

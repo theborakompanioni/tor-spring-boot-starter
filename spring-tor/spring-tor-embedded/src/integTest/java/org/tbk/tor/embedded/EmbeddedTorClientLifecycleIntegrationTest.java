@@ -36,8 +36,13 @@ class EmbeddedTorClientLifecycleIntegrationTest {
     private static final BootstrapStallPolicy DEFAULT_POLICY =
             BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT);
 
-    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
+    // with the directory of the tor network: tor only has to connect
     private static File workingDirectory(String name) {
+        return TorCacheSeed.seed(newWorkingDirectory(name));
+    }
+
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
+    private static File newWorkingDirectory(String name) {
         return new File("build/tmp/embedded-tor-lifecycle/" + name);
     }
 
@@ -173,11 +178,12 @@ class EmbeddedTorClientLifecycleIntegrationTest {
     @Test
     void itShouldCreateWorkingDirectoryAccessibleByOwnerOnly() throws IOException {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX file system");
-        File workingDirectory = workingDirectory("permissions-" + System.nanoTime());
+        // the client must create the directory itself. Tor need not become ready for that.
+        File workingDirectory = newWorkingDirectory("permissions-" + System.nanoTime());
 
-        try (EmbeddedTorClient _ = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
-            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.toPath())), is("rwx------"));
-        }
+        assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ZERO));
+
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.toPath())), is("rwx------"));
     }
 
     @Test

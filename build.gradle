@@ -193,6 +193,9 @@ subprojects {
     }
 
     tasks.withType(Test).configureEach {
+        // tests of all modules share one copy of the tor network's directory: see TorCacheSeed
+        systemProperty 'org.tbk.tor.test.cache-seed', rootProject.layout.buildDirectory.dir('tmp/tor-cache-seed').get().asFile.absolutePath
+
         testLogging {
             // set options for log level LIFECYCLE
             events TestLogEvent.STARTED, TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED

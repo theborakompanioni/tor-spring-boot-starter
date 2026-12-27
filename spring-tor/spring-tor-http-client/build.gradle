@@ -11,6 +11,7 @@ dependencies {
 
     testImplementation testFixtures(project(':spring-tor:spring-tor-core'))
     integTestImplementation project(':spring-tor:spring-tor-embedded')
+    integTestImplementation testFixtures(project(':spring-tor:spring-tor-embedded'))
 
     // retries tests that fail with network errors of the real tor network
     integTestImplementation libs.junit.pioneer
