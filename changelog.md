@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - add module `spring-tor-embedded` with `EmbeddedTorClient`, a `TorClient` that runs Tor via
   [kmp-tor](https://github.com/05nelsonm/kmp-tor) (Tor binaries from Maven Central, multiple onion services supported).
   It restarts Tor if its bootstrap makes no progress for 60 seconds (e.g. because relays
-  do not answer; a warning is logged if the startup timeout leaves no time for this), and refuses to start in a
+  do not answer; not while Tor downloads the consensus, when it reports no progress; a warning is logged if the
+  startup timeout leaves no time for this), and refuses to start in a
   working directory that is in use by another process. The auto-configured `torClient` bean can be injected as `EmbeddedTorClient`.
 - add `BootstrapStallPolicy`: decides when a stalled embedded Tor is restarted. Configure the default with
   `org.tbk.tor.embedded.restart-on-stall` (default `true`) and `org.tbk.tor.embedded.stall-timeout` (default `60s`),
