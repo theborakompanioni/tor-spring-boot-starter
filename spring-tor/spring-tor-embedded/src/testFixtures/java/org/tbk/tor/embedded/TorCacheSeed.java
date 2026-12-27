@@ -9,6 +9,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +51,9 @@ public final class TorCacheSeed {
 
     // the file a set of directory files is judged by: present means complete, its time is the age of all
     private static final String CONSENSUS = "cached-microdesc-consensus";
+
+    // still one of the directory files by its name: removed with them
+    private static final String INCOMPLETE_SUFFIX = ".part";
 
     // the download is the only start exposed to a stalling network: it gets more time and more attempts than
     // the defaults give, as every test that starts tor depends on it
@@ -128,8 +132,8 @@ public final class TorCacheSeed {
         log.info("Downloaded the directory of the Tor network in {}ms", Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
     }
 
-    // the copies get the current time, like files that tor wrote itself. the consensus is copied last:
-    // a copy that was interrupted is not taken for a complete one.
+    // the copies get the current time, like files that tor wrote itself. the consensus is copied last and
+    // gets its name when it is complete: a copy that was interrupted is not taken for a complete one.
     private static void copy(Path source, Path target) throws IOException {
         Files.createDirectories(target);
         clear(target);
@@ -138,7 +142,9 @@ public final class TorCacheSeed {
                 Files.copy(file, target.resolve(name(file)));
             }
         }
-        Files.copy(source.resolve(CONSENSUS), target.resolve(CONSENSUS));
+        Path incomplete = target.resolve(CONSENSUS + INCOMPLETE_SUFFIX);
+        Files.copy(source.resolve(CONSENSUS), incomplete);
+        Files.move(incomplete, target.resolve(CONSENSUS), StandardCopyOption.ATOMIC_MOVE);
     }
 
     // the consensus is removed first, for the same reason it is copied last

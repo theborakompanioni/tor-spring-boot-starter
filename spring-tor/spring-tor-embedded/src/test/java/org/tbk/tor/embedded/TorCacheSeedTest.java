@@ -140,6 +140,21 @@ class TorCacheSeedTest {
     }
 
     @Test
+    void itShouldDownloadAgainIfCopyingTheSeedWasInterrupted() throws IOException {
+        // what a process leaves that is killed while it copies the consensus, the last file
+        Path seed = Files.createDirectories(seedDirectory().resolve("cache"));
+        write(seed.resolve("cached-certs"), "certs of the interrupted copy");
+        write(seed.resolve(CONSENSUS + ".part"), "half a consen");
+
+        seed(workingDirectory("a"));
+
+        assertThat(download.count(), is(1));
+        assertThat(list(seed), contains("cached-certs", CONSENSUS, "cached-microdescs.new"));
+        assertThat(read(seed.resolve(CONSENSUS)), is("consensus 1"));
+        assertThat(list(workingDirectory("a").resolve("cache")), contains("cached-certs", CONSENSUS, "cached-microdescs.new"));
+    }
+
+    @Test
     void itShouldReplaceTheDirectoryFilesOfAUsedWorkingDirectory() throws IOException {
         seed(workingDirectory("other"));
         Path cache = Files.createDirectories(workingDirectory("used").resolve("cache"));
