@@ -9,6 +9,33 @@ every module publishes to a single staging repository (`build/staging-deploy`), 
 
 Release tags have no "v" prefix (e.g. `0.13.0`), hence the version must be passed explicitly with `-Prelease.version`.
 
+
+## From GitHub (recommended)
+Workflow [deploy.yml](.github/workflows/deploy.yml) runs the complete build (incl. all tests) and then deploys.
+The deploy job waits for approval in the environment `maven-central`.
+
+- **Release**: push a release tag, e.g. `git tag 0.13.0 && git push origin 0.13.0`.
+  After the deployment has been validated, publish it on https://central.sonatype.com/publishing.
+- **Snapshot**: run the workflow manually ("Actions" → "Deploy" → "Run workflow") on the branch to deploy
+  and enter a snapshot version, e.g. `0.13.0-SNAPSHOT`. No tag is needed.
+  GitHub only offers manual runs of workflows that exist on the default branch.
+
+### One-time setup
+1. Enable snapshots for the namespace `io.github.theborakompanioni` on https://central.sonatype.com/publishing/namespaces
+   ("Enable SNAPSHOTs").
+2. Generate a Central Portal user token, see https://central.sonatype.org/publish/generate-portal-token/
+3. Create a signing (sub-)key dedicated to CI and publish its public key, e.g. to `keys.openpgp.org`.
+4. Create the environment `maven-central` ("Settings" → "Environments") with yourself as required reviewer,
+   restrict it to deployment from tags and selected branches, and add these environment secrets:
+   - `MAVEN_CENTRAL_USERNAME`: username of the Portal user token
+   - `MAVEN_CENTRAL_TOKEN`: password of the Portal user token
+   - `SIGNING_KEY`: the ascii-armored private signing key (`gpg --armor --export-secret-subkeys <KEYID>!`)
+   - `SIGNING_KEY_ID`: the last 8 hex characters of the signing subkey id (e.g. `075F03FA`); required for a
+     subkey, as gradle otherwise cannot find its secret key. Not needed if `SIGNING_KEY` is a full key that can sign.
+   - `SIGNING_PASSWORD`: the passphrase of the signing key
+
+
+## Locally
 Deploy a snapshot:
 ```sh
 ./gradlew --no-parallel -Prelease.version=0.13.0-SNAPSHOT \

@@ -5,6 +5,8 @@ on:
     branches:
       - master
       - devel
+  # release tags are built by calling this workflow from deploy.yml
+  workflow_call:
 
 # least privilege for the GITHUB_TOKEN: the workflow only reads the repository
 permissions:
@@ -35,6 +37,11 @@ jobs:
       matrix:
         java-version-file: [ '.sdkmanrc' ]
 
+    env:
+      # on release tags, use the tag as version (release tags have no "v" prefix, see deploy.md).
+      # must be passed to every gradle invocation, otherwise jars are rebuilt with a development version.
+      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,20 +60,20 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Lint Gradle File
-        run: ./gradlew autoLintGradle --no-parallel
+        run: ./gradlew autoLintGradle --no-parallel ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Build project
-        run: ./gradlew build spotbugsMain -x test
+        run: ./gradlew build spotbugsMain -x test ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Unit Test
-        run: ./gradlew test
+        run: ./gradlew test ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Integration Test
-        run: ./gradlew integrationTest
+        run: ./gradlew integrationTest ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Verify Test Coverage
         # coverage of unit and integration tests of all library modules (tests have run in the previous steps)
-        run: ./gradlew jacocoAggregatedCoverageVerification -x test -x integrationTest
+        run: ./gradlew jacocoAggregatedCoverageVerification -x test -x integrationTest ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Test Coverage Summary
         # also if the coverage is too low: the report is generated before it is verified
