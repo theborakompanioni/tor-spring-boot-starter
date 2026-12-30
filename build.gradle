@@ -74,6 +74,16 @@ allprojects {
     }
 }
 
+configure(rootProject) {
+    tasks.register('clean', Delete) {
+        delete fileTree("${rootProject.projectDir}") {
+            include '**/*.log'
+            include '**/*.log.*.gz'
+            include '**/*.log.*.tmp'
+        }
+    }
+}
+
 subprojects {
     apply plugin: 'idea'
     apply plugin: 'java'
@@ -291,8 +301,10 @@ configure(subprojects.findAll { project ->
             && project.name.indexOf('-example-application') < 0
 }) {
     apply from: "${project.rootDir}/publish.gradle"
-    apply from: "${project.rootDir}/deploy.gradle"
 }
+
+// deploy all modules from one shared staging directory as a single deployment
+apply from: "${project.rootDir}/deploy.gradle"
 
 // coverage of all tests (unit and integration tests) of all library modules: e.g. the embedded module is mostly
 // covered by integration tests, the hidden service module by tests of other modules.

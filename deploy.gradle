@@ -1,26 +1,57 @@
+def projectDescription = 'Spring Boot starter for an embedded Tor daemon.'
+def projectHomepage = 'https://github.com/theborakompanioni/tor-spring-boot-starter'
+def projectInceptionYear = '2022'
+
+// Deploys all published modules with JReleaser, see deploy.md
+//
+// Applied to the root project only: all modules publish to a single staging repository in the root project's build
+// directory (task 'publishNebulaPublicationToStagingDeployRepository', see publish.gradle), which is deployed in one go:
+// - release versions: one deployment to the Central Portal, which must be published manually in the Portal
+// - snapshot versions: uploaded to the Central Portal snapshot repository
 apply plugin: 'org.jreleaser'
 
+def stagingDeployDir = layout.buildDirectory.dir('staging-deploy').get().asFile
+
+// make 'clean' remove staged artifacts and jreleaser output of previous runs,
+// otherwise they would be deployed again (e.g. snapshots along with a release)
+def cleanStagingDeploy = tasks.register('cleanStagingDeploy', Delete) {
+    delete stagingDeployDir
+    delete layout.buildDirectory.dir('jreleaser')
+}
+tasks.named('clean').configure {
+    dependsOn cleanStagingDeploy
+}
+
+// deploy only after all modules are staged: the order of tasks on the command line is not enforced in parallel builds
+tasks.named('jreleaserDeploy').configure {
+    mustRunAfter(subprojects.collect { module ->
+        module.tasks.matching { it.name.endsWith('PublicationToStagingDeployRepository') }
+    })
+}
+
 jreleaser {
-    dryrun = false
     gitRootSearch = true
     strict = true
 
+    project {
+        description = projectDescription
+        links {
+            homepage = projectHomepage
+        }
+        license = 'Apache-2.0'
+        inceptionYear = projectInceptionYear
+        authors = ['theborakompanioni']
+    }
+
     signing {
-        active = 'NEVER' // done with nebula
+        active = 'NEVER' // artifacts are signed with gradle's signing plugin (see publish.gradle)
     }
 
     release {
         github {
-            enabled = true
-            commitAuthor {
-                name = 'theborakompanioni'
-                email = 'theborakompanioni+github@gmail.com'
-            }
-            prerelease {
-                enabled = true
-            }
-            draft = true
-            overwrite = false
+            // releases and tags are created manually - no token with write access required
+            skipTag = true
+            skipRelease = true
         }
     }
 
@@ -30,10 +61,30 @@ jreleaser {
                 'release-deploy' {
                     active = 'RELEASE'
                     url = 'https://central.sonatype.com/api/v1/publisher'
-                    stagingRepository(layout.buildDirectory.dir('staging-deploy').get().toString())
-                    sign = false // done with nebula
+                    // upload and validate only: the deployment must be published manually in the Central Portal
+                    stage = 'UPLOAD'
+                    sign = false // done with gradle's signing plugin
+                    stagingRepository(stagingDeployDir.path)
+                }
+            }
+            nexus2 {
+                'snapshot-deploy' {
+                    active = 'SNAPSHOT'
+                    url = 'https://central.sonatype.com/repository/maven-snapshots/'
+                    snapshotUrl = 'https://central.sonatype.com/repository/maven-snapshots/'
+                    snapshotSupported = true
+                    applyMavenCentralRules = true
+                    sign = false // snapshots are not required to be signed
+                    closeRepository = true
+                    releaseRepository = true
+                    stagingRepository(stagingDeployDir.path)
                 }
             }
         }
     }
+}
+
+// jreleaser reads credentials from the environment: never store them in a configuration cache entry
+tasks.matching { it.name.startsWith('jreleaser') }.configureEach {
+    notCompatibleWithConfigurationCache('deployment credentials must not be stored in the configuration cache')
 }
