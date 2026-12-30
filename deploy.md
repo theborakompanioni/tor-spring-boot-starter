@@ -68,6 +68,15 @@ See [publishing.md](publishing.md) for signing with a local keyring. Alternative
 with env variables `ORG_GRADLE_PROJECT_signingKey` and `ORG_GRADLE_PROJECT_signingPassword` (and
 `ORG_GRADLE_PROJECT_signingKeyId` for a subkey).
 
+Shortcuts:
+- `just deploy-snapshot 0.13.0-SNAPSHOT`: deploy a snapshot
+- `just deploy-snapshot-github 0.13.0-SNAPSHOT [branch]`: deploy a snapshot of a pushed branch from GitHub (requires the GitHub CLI)
+- `just deploy-dry-run <version> [gradle args]`: verify a deployment without uploading anything. Artifacts are only
+  signed if signing is configured, so pass e.g. `-Psigning.password="$SIGNING_PASSWORD"` (read it with
+  `read -rs SIGNING_PASSWORD` to keep it out of the shell history) to include signing in a release check:
+  Maven Central requires signatures, but neither the dry run nor JReleaser verifies them.
+- `just install 0.13.0-SNAPSHOT`: install all modules into the local maven repository (`~/.m2`)
+
 
 ## Resources
 - JReleaser (Docs): https://jreleaser.org/guide/latest/examples/maven/maven-central.html

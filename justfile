@@ -96,3 +96,42 @@ spotbugs *args='':
 [group("development")]
 lint *args='':
     @./gradlew autoLintGradle --no-parallel {{args}}
+
+# deploy a snapshot to maven central from this machine (see deploy.md), e.g. `just deploy-snapshot 0.13.0-SNAPSHOT`
+[group("release")]
+deploy-snapshot version: (_require-snapshot-version version)
+    @./gradlew --no-parallel -Prelease.version={{version}} -PjavadocEnabled clean assemble publishNebulaPublicationToStagingDeployRepository jreleaserDeploy
+
+# deploy a snapshot of a pushed branch (default: current branch) via github actions (see deploy.md), e.g. `just deploy-snapshot-github 0.13.0-SNAPSHOT`
+[group("release")]
+deploy-snapshot-github version branch='': (_require-snapshot-version version)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    branch="{{branch}}"
+    branch="${branch:-$(git rev-parse --abbrev-ref HEAD)}"
+    if [ "$branch" = "HEAD" ]; then
+        echo "error: detached HEAD - pass the branch explicitly, e.g. 'just deploy-snapshot-github {{version}} devel'" >&2
+        exit 1
+    fi
+    echo "Deploying '{{version}}' from branch '$branch' (as pushed to github) - approve the deployment in the workflow run."
+    gh workflow run deploy.yml --ref "$branch" -f version="{{version}}"
+
+# verify a deployment without uploading anything, e.g. `just deploy-dry-run 0.13.0 -Psigning.password="$SIGNING_PASSWORD"`
+# (artifacts are only signed if signing is configured, see publish.gradle)
+[group("release")]
+[positional-arguments]
+deploy-dry-run version *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shift # the remaining arguments are passed to gradle as given (quoting preserved)
+    ./gradlew --no-parallel -Prelease.version="{{version}}" -PjavadocEnabled "$@" clean assemble sign publishNebulaPublicationToStagingDeployRepository jreleaserDeploy --dryrun
+
+# install all modules into the local maven repository (~/.m2), e.g. `just install 0.13.0-SNAPSHOT`
+[group("release")]
+install version: (_require-snapshot-version version)
+    @./gradlew --no-configuration-cache -Prelease.version={{version}} -PjavadocEnabled publishNebulaPublicationToMavenLocal
+
+# same versions as accepted by the deploy workflow (.github/workflows/deploy.yml)
+_require-snapshot-version version:
+    #!/usr/bin/env bash
+    [[ "{{version}}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] || { echo "error: not a snapshot version: '{{version}}' (expected e.g. '0.13.0-SNAPSHOT')" >&2; exit 1; }
