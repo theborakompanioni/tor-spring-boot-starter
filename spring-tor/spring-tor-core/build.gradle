@@ -8,7 +8,3 @@ description = 'tor core package'
 dependencies {
     testFixturesCompileOnly rootProject.libs.spotbugs.annotations
 }
-
-// test fixtures are shared between modules of this project only: do not publish them
-components.java.withVariantsFromConfiguration(configurations.testFixturesApiElements) { skip() }
-components.java.withVariantsFromConfiguration(configurations.testFixturesRuntimeElements) { skip() }
