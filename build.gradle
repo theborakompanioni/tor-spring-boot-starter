@@ -269,6 +269,8 @@ subprojects {
         reportsDir = layout.buildDirectory.dir("./reports/spotbugs").get().asFile
     }
     tasks.withType(SpotBugsTask).configureEach {
+        // each task forks a short-lived jvm: with many running in parallel, their JIT and GC threads compete for the cpu
+        jvmArgs = ['-XX:TieredStopAtLevel=1', '-XX:+UseSerialGC']
         reports {
             html.required = true
             xml.required = false
