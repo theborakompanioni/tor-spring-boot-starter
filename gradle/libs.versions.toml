@@ -6,7 +6,7 @@ junitPioneer = "3.0.0-RC1"
 kmpTor = "2.6.0"
 kmpTorResource = "409.5.0"
 lombok = "1.18.48"
-checkstyle = "14.5.0"
+checkstyle = "14.6.0"
 spotbugs = "4.10.5"
 findsecbugsPlugin = "1.14.0"
 springBootPlugin = "4.2.1"
@@ -14,6 +14,7 @@ springBootPlugin = "4.2.1"
 [libraries]
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 spotbugs-annotations = { module = "com.github.spotbugs:spotbugs-annotations", version.ref = "spotbugs" }
+checkstyle = { module = "com.puppycrawl.tools:checkstyle", version.ref = "checkstyle" }
 findsecbugs-plugin = { module = "com.h3xstream.findsecbugs:findsecbugs-plugin", version.ref = "findsecbugsPlugin" }
 spring-boot-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "springBootPlugin" }
 kmp-tor-runtime = { module = "io.matthewnelson.kmp-tor:runtime-jvm", version.ref = "kmpTor" }
