@@ -94,20 +94,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Publish Candidate
-        if: |
-          startsWith(github.ref, 'refs/tags/v') &&
-          contains(github.ref, '-rc.')
-        run: ./gradlew --info --stacktrace -Prelease.useLastTag=true candidate
-
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: |
-          startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: Package
-          path: ./**/build/libs/*.jar
-
       - name: Cleanup Gradle Cache
         # Remove some files from the Gradle cache, so they aren't cached by GitHub Actions.
         # Restoring these files from a GitHub Actions cache might cause problems for future builds.
