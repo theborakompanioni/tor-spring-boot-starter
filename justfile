@@ -100,7 +100,7 @@ lint *args='':
 # deploy a snapshot to maven central from this machine (see deploy.md), e.g. `just deploy-snapshot 0.13.0-SNAPSHOT`
 [group("release")]
 deploy-snapshot version: (_require-snapshot-version version)
-    @./gradlew --no-parallel -Prelease.version={{version}} -PjavadocEnabled clean assemble publishNebulaPublicationToStagingDeployRepository jreleaserDeploy
+    @./gradlew --no-parallel --no-configuration-cache -Prelease.version={{version}} -PjavadocEnabled clean assemble publishNebulaPublicationToStagingDeployRepository jreleaserDeploy
 
 # deploy a snapshot of a pushed branch (default: current branch) via github actions (see deploy.md), e.g. `just deploy-snapshot-github 0.13.0-SNAPSHOT`
 [group("release")]
@@ -124,7 +124,7 @@ deploy-dry-run version *args:
     #!/usr/bin/env bash
     set -euo pipefail
     shift # the remaining arguments are passed to gradle as given (quoting preserved)
-    ./gradlew --no-parallel -Prelease.version="{{version}}" -PjavadocEnabled "$@" clean assemble sign publishNebulaPublicationToStagingDeployRepository jreleaserDeploy --dryrun
+    ./gradlew --no-parallel --no-configuration-cache -Prelease.version="{{version}}" -PjavadocEnabled "$@" clean assemble sign publishNebulaPublicationToStagingDeployRepository jreleaserDeploy --dryrun
 
 # install all modules into the local maven repository (~/.m2), e.g. `just install 0.13.0-SNAPSHOT`
 [group("release")]

@@ -3,7 +3,7 @@
 
 Signing artifacts
 ```sh
-./gradlew clean sign -Psigning.password=secret
+./gradlew --no-configuration-cache clean sign -Psigning.password=secret
 ```
 
 In your local `~/.gradle/gradle.properties` you need
@@ -17,10 +17,10 @@ signing.secretKeyRingFile=/home/user/.gnupg/secring.gpg
 ### Local Maven Repository
 e.g. to publish to your local maven repository:
 ```sh
-./gradlew publishNebulaPublicationToMavenLocal -Prelease.stage=SNAPSHOT -Prelease.scope=patch
+./gradlew --no-configuration-cache publishNebulaPublicationToMavenLocal -Prelease.stage=SNAPSHOT -Prelease.scope=patch
 ```
 ```sh
-./gradlew publishNebulaPublicationToMavenLocal -Prelease.useLastTag=true
+./gradlew --no-configuration-cache publishNebulaPublicationToMavenLocal -Prelease.useLastTag=true
 ```
 
 
