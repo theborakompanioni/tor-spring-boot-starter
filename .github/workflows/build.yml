@@ -88,7 +88,9 @@ jobs:
         with:
           name: reports
           # reports of tests, checkstyle, spotbugs and coverage
-          path: ./**/build/reports/
+          path: |
+            ./**/build/reports/
+            ./**/build/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
