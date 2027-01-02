@@ -13,11 +13,11 @@ import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEn
 import org.springframework.boot.health.contributor.HealthContributor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.EmbeddedTorClient;
-import org.tbk.tor.hs.HiddenServiceDefinition;
-import org.tbk.tor.spring.actuate.health.HiddenServiceHealthIndicator;
-import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
+import org.tbk.tor.spring.actuate.health.OnionServiceHealthIndicator;
+import org.tbk.tor.spring.actuate.health.OnionServicePublicationStatus;
 
 import java.net.InetSocketAddress;
 import java.util.List;
@@ -25,37 +25,37 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @AutoConfiguration(after = {
-        TorHiddenServiceAutoConfiguration.class,
+        TorOnionServiceAutoConfiguration.class,
         TorAutoConfiguration.class,
         TorHttpClientAutoConfiguration.class
 })
 @ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnClass({
         HealthContributor.class,
-        HiddenServiceDefinition.class
+        OnionServiceDefinition.class
 })
 public class TorHealthContributorAutoConfiguration {
 
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnBean(HiddenServiceDefinition.class)
-    @ConditionalOnEnabledHealthIndicator("hiddenService")
+    @ConditionalOnBean(OnionServiceDefinition.class)
+    @ConditionalOnEnabledHealthIndicator("onionService")
     // cannot be an inner static class - would not be picked up by spring correctly
-    public class TorHiddenServiceHealthContributorAutoConfiguration extends
-            CompositeHealthContributorConfiguration<HiddenServiceHealthIndicator, HiddenServiceDefinition> {
+    public class TorOnionServiceHealthContributorAutoConfiguration extends
+            CompositeHealthContributorConfiguration<OnionServiceHealthIndicator, OnionServiceDefinition> {
 
-        public TorHiddenServiceHealthContributorAutoConfiguration(
+        public TorOnionServiceHealthContributorAutoConfiguration(
                 TorAutoConfigProperties properties,
                 @Qualifier("torHttpClient") CloseableHttpClient torHttpClient,
-                ObjectProvider<HiddenServicePublicationStatus> publicationStatus) {
-            super(bean -> new HiddenServiceHealthIndicator(properties.getHealth(), bean, torHttpClient,
-                    publicationStatus.getIfAvailable(() -> HiddenServicePublicationStatus.ASSUME_PUBLISHED)));
+                ObjectProvider<OnionServicePublicationStatus> publicationStatus) {
+            super(bean -> new OnionServiceHealthIndicator(properties.getHealth(), bean, torHttpClient,
+                    publicationStatus.getIfAvailable(() -> OnionServicePublicationStatus.ASSUME_PUBLISHED)));
         }
 
         @Bean
-        @ConditionalOnMissingBean(name = {"hiddenServiceHealthIndicator", "hiddenServiceHealthContributor"})
-        public HealthContributor hiddenServiceHealthContributor(Map<String, HiddenServiceDefinition> hiddenServices) {
-            // not empty: this configuration is only active if there are hidden services
-            return createContributor(hiddenServices);
+        @ConditionalOnMissingBean(name = {"onionServiceHealthIndicator", "onionServiceHealthContributor"})
+        public HealthContributor onionServiceHealthContributor(Map<String, OnionServiceDefinition> onionServices) {
+            // not empty: this configuration is only active if there are onion services
+            return createContributor(onionServices);
         }
     }
 
@@ -66,8 +66,8 @@ public class TorHealthContributorAutoConfiguration {
         // an embedded tor tells when it has published its onion services
         @Bean
         @ConditionalOnBean(EmbeddedTorClient.class)
-        @ConditionalOnMissingBean(HiddenServicePublicationStatus.class)
-        public HiddenServicePublicationStatus hiddenServicePublicationStatus(EmbeddedTorClient torClient) {
+        @ConditionalOnMissingBean(OnionServicePublicationStatus.class)
+        public OnionServicePublicationStatus onionServicePublicationStatus(EmbeddedTorClient torClient) {
             return torClient::isPublished;
         }
     }
@@ -95,13 +95,13 @@ public class TorHealthContributorAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnBean(HiddenServiceDefinition.class)
+    @ConditionalOnBean(OnionServiceDefinition.class)
     @ConditionalOnEnabledInfoContributor("tor")
-    @ConditionalOnMissingBean(name = "hiddenServiceInfoContributor")
-    public InfoContributor hiddenServiceInfoContributor(List<HiddenServiceDefinition> hiddenServices) {
+    @ConditionalOnMissingBean(name = "onionServiceInfoContributor")
+    public InfoContributor onionServiceInfoContributor(List<OnionServiceDefinition> onionServices) {
         return builder -> {
-            Map<String, Object> hiddenServiceInfos = hiddenServices.stream()
-                    .collect(Collectors.toMap(HiddenServiceDefinition::getName, val -> {
+            Map<String, Object> onionServiceInfos = onionServices.stream()
+                    .collect(Collectors.toMap(OnionServiceDefinition::getName, val -> {
                         return ImmutableMap.<String, Object>builder()
                                 .put("name", val.getName())
                                 .put("virtual_host", val.getVirtualHost().orElse("unknown"))
@@ -112,7 +112,7 @@ public class TorHealthContributorAutoConfiguration {
                     }));
 
             builder.withDetails(ImmutableMap.<String, Object>builder()
-                    .put("hiddenService", hiddenServiceInfos)
+                    .put("onionService", onionServiceInfos)
                     .build());
         };
     }

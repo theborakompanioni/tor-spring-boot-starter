@@ -216,12 +216,12 @@ public class TorAutoConfigProperties implements Validator {
      * e.g.
      * <code>
      * HiddenServiceDir /var/lib/tor/my_website/
-     * HiddenServicePort 80 127.0.0.1:8080
+     * OnionServicePort 80 127.0.0.1:8080
      * </code>
      */
     @Getter
     @AllArgsConstructor(onConstructor = @__(@ConstructorBinding))
-    public static class HiddenServiceProperties implements Validator {
+    public static class OnionServiceProperties implements Validator {
         private static final int DEFAULT_VIRTUAL_PORT = 80;
         private static final String DEFAULT_HOST = InetAddress.getLoopbackAddress().getHostAddress();
 
@@ -240,12 +240,12 @@ public class TorAutoConfigProperties implements Validator {
 
         @Override
         public boolean supports(Class<?> clazz) {
-            return clazz == HiddenServiceProperties.class;
+            return clazz == OnionServiceProperties.class;
         }
 
         @Override
         public void validate(Object target, Errors errors) {
-            HiddenServiceProperties properties = (HiddenServiceProperties) target;
+            OnionServiceProperties properties = (OnionServiceProperties) target;
 
             rejectIfBlankOrContainsWhitespaces(errors, "directory", properties.getDirectory());
             rejectIfBlankOrContainsWhitespaces(errors, "host", properties.getHost());

@@ -39,11 +39,11 @@ class TorInfoContributorIntegrationTest {
     }
 
     @SpringBootApplication
-    public static class HiddenServiceTestApplication {
+    public static class OnionServiceTestApplication {
 
         public static void main(String[] args) {
             new SpringApplicationBuilder()
-                    .sources(HiddenServiceTestApplication.class)
+                    .sources(OnionServiceTestApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(args);
         }
@@ -63,15 +63,15 @@ class TorInfoContributorIntegrationTest {
     }
 
     @Test
-    void itShouldAddHiddenServiceInformationToInfoEndpoint() throws Exception {
+    void itShouldAddOnionServiceInformationToInfoEndpoint() throws Exception {
         mockMvc.perform(get("/actuator/info"))
-                .andExpect(jsonPath("hiddenService").exists())
-                .andExpect(jsonPath("hiddenService.spring_boot_app").exists())
-                .andExpect(jsonPath("hiddenService.spring_boot_app.name").value("spring_boot_app"))
-                .andExpect(jsonPath("hiddenService.spring_boot_app.virtual_host").exists())
-                .andExpect(jsonPath("hiddenService.spring_boot_app.virtual_port").value(80))
-                .andExpect(jsonPath("hiddenService.spring_boot_app.host").exists())
-                .andExpect(jsonPath("hiddenService.spring_boot_app.port").exists())
+                .andExpect(jsonPath("onionService").exists())
+                .andExpect(jsonPath("onionService.spring_boot_app").exists())
+                .andExpect(jsonPath("onionService.spring_boot_app.name").value("spring_boot_app"))
+                .andExpect(jsonPath("onionService.spring_boot_app.virtual_host").exists())
+                .andExpect(jsonPath("onionService.spring_boot_app.virtual_port").value(80))
+                .andExpect(jsonPath("onionService.spring_boot_app.host").exists())
+                .andExpect(jsonPath("onionService.spring_boot_app.port").exists())
                 .andExpect(status().isOk());
     }
 }

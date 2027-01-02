@@ -1,4 +1,4 @@
-package org.tbk.tor.hs;
+package org.tbk.tor;
 
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Supplier;
@@ -15,7 +15,7 @@ import java.util.Optional;
 
 @Value
 @Builder
-public class HiddenServiceDefinition {
+public class OnionServiceDefinition {
 
     @Nullable
     String name;

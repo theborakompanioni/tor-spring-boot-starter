@@ -14,10 +14,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.embedded.TorCacheSeed;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.File;
 import java.io.IOException;
@@ -32,7 +32,7 @@ import static org.hamcrest.Matchers.*;
 
 @Slf4j
 @SpringBootTest(
-        // a real server must be listening on the port the hidden service points to
+        // a real server must be listening on the port the onion service points to
         webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT,
         properties = {
                 "server.port=18080",
@@ -61,19 +61,19 @@ class TorExampleApplicationTest {
     private CloseableHttpClient torHttpClient;
 
     @Autowired(required = false)
-    @Qualifier("applicationHiddenServiceDefinition")
-    private HiddenServiceDefinition applicationHiddenServiceDefinition;
+    @Qualifier("applicationOnionServiceDefinition")
+    private OnionServiceDefinition applicationOnionServiceDefinition;
 
     @Test
     void contextLoads() {
         assertThat(torClient, is(notNullValue()));
         assertThat(torHttpClient, is(notNullValue()));
-        assertThat(applicationHiddenServiceDefinition, is(notNullValue()));
+        assertThat(applicationOnionServiceDefinition, is(notNullValue()));
     }
 
     @Test
-    void itShouldPublishApplicationAsHiddenService() {
-        String onionUrl = applicationHiddenServiceDefinition.getVirtualHostOrThrow();
+    void itShouldPublishApplicationAsOnionService() {
+        String onionUrl = applicationOnionServiceDefinition.getVirtualHostOrThrow();
 
         // v3 onion addresses consist of 56 base32 characters
         assertThat(onionUrl, matchesPattern("^[a-z2-7]{56}\\.onion$"));
@@ -83,8 +83,8 @@ class TorExampleApplicationTest {
     void itShouldVerifyServerIsReachableViaOnionUrl() throws URISyntaxException {
         URI url = new URIBuilder()
                 .setScheme("http")
-                .setHost(applicationHiddenServiceDefinition.getVirtualHostOrThrow())
-                .setPort(applicationHiddenServiceDefinition.getVirtualPort())
+                .setHost(applicationOnionServiceDefinition.getVirtualHostOrThrow())
+                .setPort(applicationOnionServiceDefinition.getVirtualPort())
                 .setPath("index.html")
                 .build();
 
@@ -97,12 +97,12 @@ class TorExampleApplicationTest {
         HttpGet request = new HttpGet(url);
         request.setConfig(requestConfig);
 
-        // the hidden service takes a while to be published. wait till tor has published it before requesting it:
+        // the onion service takes a while to be published. wait till tor has published it before requesting it:
         // a request before may make it seem unreachable for 15 minutes (see below)
         Awaitility.await()
                 .atMost(Duration.ofMinutes(3))
                 .pollInterval(Duration.ofSeconds(1))
-                .until(() -> embeddedTorClient.isPublished(applicationHiddenServiceDefinition));
+                .until(() -> embeddedTorClient.isPublished(applicationOnionServiceDefinition));
 
         // other directories may receive the descriptor a moment later: poll till it is reachable
         String body = Awaitility.await()

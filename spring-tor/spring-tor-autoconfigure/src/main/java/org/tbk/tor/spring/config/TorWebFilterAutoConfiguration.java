@@ -11,7 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
-import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.OnionLocationHeaderProperties;
 import org.tbk.tor.spring.filter.OnionLocationHeaderFilter;
 
@@ -20,7 +20,7 @@ import java.util.Optional;
 import static java.util.Objects.requireNonNull;
 
 @Slf4j
-@AutoConfiguration(after = TorHiddenServiceAutoConfiguration.class)
+@AutoConfiguration(after = TorOnionServiceAutoConfiguration.class)
 @ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnWebApplication
 @ConditionalOnClass(Filter.class)
@@ -33,10 +33,10 @@ public class TorWebFilterAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnBean(HiddenServiceDefinition.class)
+    @ConditionalOnBean(OnionServiceDefinition.class)
     @ConditionalOnProperty(value = "org.tbk.tor.onion-location-header.enabled", havingValue = "true", matchIfMissing = true)
-    public FilterRegistrationBean<OnionLocationHeaderFilter> onionLocationHeaderFilter(ObjectProvider<HiddenServiceDefinition> hiddenServiceDefinition) {
-        OnionLocationHeaderFilter filter = Optional.ofNullable(hiddenServiceDefinition.getIfUnique())
+    public FilterRegistrationBean<OnionLocationHeaderFilter> onionLocationHeaderFilter(ObjectProvider<OnionServiceDefinition> onionServiceDefinition) {
+        OnionLocationHeaderFilter filter = Optional.ofNullable(onionServiceDefinition.getIfUnique())
                 .map(OnionLocationHeaderFilter::create)
                 .orElseGet(OnionLocationHeaderFilter::noop);
 

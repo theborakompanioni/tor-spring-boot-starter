@@ -1,4 +1,4 @@
-package org.tbk.tor.hs;
+package org.tbk.tor;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,20 +16,20 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class HiddenServiceDefinitionTest {
+class OnionServiceDefinitionTest {
 
     @Test
     void verifyExceptionOnMissingArguments() {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> HiddenServiceDefinition.builder().build(),
+                () -> OnionServiceDefinition.builder().build(),
                 "Verify it throws IAE (instead of NPE)");
         assertThat(exception.getMessage(), containsString(""));
     }
 
     @Test
     void verifyExceptionOnMissingFiles() {
-        String directory = "./build/tmp/hidden-service-definition-test";
-        HiddenServiceDefinition definition = HiddenServiceDefinition.builder()
+        String directory = "./build/tmp/onion-service-definition-test";
+        OnionServiceDefinition definition = OnionServiceDefinition.builder()
                 .directory(new File(directory))
                 .virtualPort(80)
                 .port(8080)
@@ -46,8 +46,8 @@ class HiddenServiceDefinitionTest {
         assertThat(exception.getMessage(), containsString(directory + "/hostname"));
     }
 
-    private static HiddenServiceDefinition hiddenService(Path directory) {
-        return HiddenServiceDefinition.builder()
+    private static OnionServiceDefinition onionService(Path directory) {
+        return OnionServiceDefinition.builder()
                 .directory(directory.toFile())
                 .virtualPort(80)
                 .port(8080)
@@ -58,7 +58,7 @@ class HiddenServiceDefinitionTest {
     @Test
     void itShouldRejectEmptyHostnameFile(@TempDir Path directory) throws IOException {
         Files.writeString(directory.resolve("hostname"), "\n", StandardCharsets.UTF_8);
-        HiddenServiceDefinition definition = hiddenService(directory);
+        OnionServiceDefinition definition = onionService(directory);
 
         IllegalStateException exception = assertThrows(IllegalStateException.class, definition::getVirtualHostOrThrow);
         assertThat(exception.getMessage(), containsString("File is empty"));
@@ -68,7 +68,7 @@ class HiddenServiceDefinitionTest {
 
     @Test
     void itShouldReadVirtualHostOnceTorHasWrittenIt(@TempDir Path directory) throws IOException {
-        HiddenServiceDefinition definition = hiddenService(directory);
+        OnionServiceDefinition definition = onionService(directory);
         assertThat("not yet written by tor", definition.getVirtualHost(), is(Optional.empty()));
         assertThat(definition.toString(), containsString("virtualHost=unknown"));
 

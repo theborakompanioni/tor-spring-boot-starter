@@ -11,10 +11,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.tbk.tor.ExternalTorClient;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.embedded.EmbeddedTorClient;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.EmbeddedProperties;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.ExternalProperties;
 
@@ -36,7 +36,7 @@ public class TorAutoConfiguration {
     }
 
     /**
-     * Starts Tor as a child process. All {@link HiddenServiceDefinition} beans are published as onion services.
+     * Starts Tor as a child process. All {@link OnionServiceDefinition} beans are published as onion services.
      *
      * <p>A nested configuration, so that the bean can have the type {@link EmbeddedTorClient}, which can be injected,
      * and the class is only loaded if the optional embedded module is present.
@@ -71,11 +71,11 @@ public class TorAutoConfiguration {
         @ConditionalOnMissingBean(TorClient.class)
         @SuppressFBWarnings("PATH_TRAVERSAL_IN")
         EmbeddedTorClient embeddedTorClient(TorAutoConfigProperties properties,
-                                            ObjectProvider<HiddenServiceDefinition> hiddenServices,
+                                            ObjectProvider<OnionServiceDefinition> onionServices,
                                             BootstrapStallPolicy stallPolicy) {
             return EmbeddedTorClient.start(
                     new File(properties.getWorkingDirectory()),
-                    hiddenServices.orderedStream().toList(),
+                    onionServices.orderedStream().toList(),
                     properties.getStartupTimeout(),
                     stallPolicy
             );

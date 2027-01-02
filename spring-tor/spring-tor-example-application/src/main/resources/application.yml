@@ -31,8 +31,8 @@ info.app:
 management.endpoint.health.show-details: 'always'
 management.endpoints.web.exposure.include: '*'
 management.info.tor.enabled: true
-management.info.hiddenService.enabled: true
-management.health.hiddenService.enabled: true
+management.info.onionService.enabled: true
+management.health.onionService.enabled: true
 
 org.tbk.tor:
   enabled: true  # default is `true`

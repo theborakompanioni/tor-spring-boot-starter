@@ -9,7 +9,7 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.util.Timeout;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
-import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.http.client.SimpleTorHttpClient5Builder;
 
 import java.io.File;
@@ -30,7 +30,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class EmbeddedTorClientHiddenServiceIntegrationTest {
+class EmbeddedTorClientOnionServiceIntegrationTest {
 
     private static final Duration STARTUP_TIMEOUT = Duration.ofSeconds(120);
 
@@ -38,11 +38,11 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
 
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
     private static File workingDirectory(String name) {
-        return TorCacheSeed.seed(new File("build/tmp/embedded-tor-hidden-service/" + name));
+        return TorCacheSeed.seed(new File("build/tmp/embedded-tor-onion-service/" + name));
     }
 
-    private static HiddenServiceDefinition hiddenService(File directory, int port) {
-        return HiddenServiceDefinition.builder()
+    private static OnionServiceDefinition onionService(File directory, int port) {
+        return OnionServiceDefinition.builder()
                 .directory(directory)
                 .virtualPort(80)
                 .host("127.0.0.1")
@@ -82,34 +82,34 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
     }
 
     @Test
-    void itShouldPublishAndServeMultipleHiddenServices() throws IOException {
+    void itShouldPublishAndServeMultipleOnionServices() throws IOException {
         File workingDirectory = workingDirectory("multiple");
         HttpServer serverA = startHttpServer("service-a");
         HttpServer serverB = startHttpServer("service-b");
 
-        HiddenServiceDefinition hiddenServiceA = hiddenService(new File(workingDirectory, "service_a"), serverA.getAddress().getPort());
-        HiddenServiceDefinition hiddenServiceB = hiddenService(new File(workingDirectory, "service_b"), serverB.getAddress().getPort());
+        OnionServiceDefinition onionServiceA = onionService(new File(workingDirectory, "service_a"), serverA.getAddress().getPort());
+        OnionServiceDefinition onionServiceB = onionService(new File(workingDirectory, "service_b"), serverB.getAddress().getPort());
 
-        try (EmbeddedTorClient torClient = EmbeddedTorClient.start(workingDirectory, List.of(hiddenServiceA, hiddenServiceB), STARTUP_TIMEOUT);
+        try (EmbeddedTorClient torClient = EmbeddedTorClient.start(workingDirectory, List.of(onionServiceA, onionServiceB), STARTUP_TIMEOUT);
              CloseableHttpClient httpClient = SimpleTorHttpClient5Builder.tor(torClient)
                      .setDefaultRequestConfig(RequestConfig.custom()
                              .setResponseTimeout(Timeout.ofSeconds(30))
                              .build())
                      .build()) {
 
-            String onionA = hiddenServiceA.getVirtualHostOrThrow();
-            String onionB = hiddenServiceB.getVirtualHostOrThrow();
+            String onionA = onionServiceA.getVirtualHostOrThrow();
+            String onionB = onionServiceB.getVirtualHostOrThrow();
             assertThat(onionA, matchesPattern(ONION_PATTERN));
             assertThat(onionB, matchesPattern(ONION_PATTERN));
-            assertThat("each hidden service has its own onion address", onionA, is(not(onionB)));
+            assertThat("each onion service has its own onion address", onionA, is(not(onionB)));
 
-            // publishing hidden services takes a while. wait till tor has published them before requesting them:
+            // publishing onion services takes a while. wait till tor has published them before requesting them:
             // a request before may make them seem unreachable for 15 minutes (see above)
             Awaitility.await()
                     .atMost(Duration.ofMinutes(3))
                     .pollInterval(Duration.ofSeconds(1))
-                    .until(() -> torClient.isPublished(hiddenServiceA) && torClient.isPublished(hiddenServiceB));
-            assertThat("not an onion service of this client", torClient.isPublished(otherHiddenService(workingDirectory)), is(false));
+                    .until(() -> torClient.isPublished(onionServiceA) && torClient.isPublished(onionServiceB));
+            assertThat("not an onion service of this client", torClient.isPublished(otherOnionService(workingDirectory)), is(false));
 
             // other directories may receive the descriptors a moment later: poll till each one is reachable
             for (var expected : List.of(List.of(onionA, "service-a"), List.of(onionB, "service-b"))) {
@@ -123,64 +123,64 @@ class EmbeddedTorClientHiddenServiceIntegrationTest {
             }
 
             torClient.close();
-            assertThat("not published by a closed client", torClient.isPublished(hiddenServiceA), is(false));
+            assertThat("not published by a closed client", torClient.isPublished(onionServiceA), is(false));
         } finally {
             serverA.stop(0);
             serverB.stop(0);
         }
     }
 
-    private static HiddenServiceDefinition otherHiddenService(File workingDirectory) throws IOException {
+    private static OnionServiceDefinition otherOnionService(File workingDirectory) throws IOException {
         Path directory = workingDirectory.toPath().resolve("other_service");
         Files.createDirectories(directory);
         Files.writeString(directory.resolve("hostname"), "a".repeat(56) + ".onion\n", StandardCharsets.UTF_8);
-        return hiddenService(directory.toFile(), 80);
+        return onionService(directory.toFile(), 80);
     }
 
     @Test
     void itShouldReuseExistingOnionServiceKey() throws IOException {
         File workingDirectory = workingDirectory("existing-key");
-        Path hiddenServiceDirectory = workingDirectory.toPath().resolve("existing_service");
+        Path onionServiceDirectory = workingDirectory.toPath().resolve("existing_service");
 
-        // tor refuses hidden service directories that are accessible by others
-        Files.createDirectories(hiddenServiceDirectory, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        Files.setPosixFilePermissions(hiddenServiceDirectory, PosixFilePermissions.fromString("rwx------"));
-        Files.deleteIfExists(hiddenServiceDirectory.resolve("hostname"));
+        // tor refuses onion service directories that are accessible by others
+        Files.createDirectories(onionServiceDirectory, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        Files.setPosixFilePermissions(onionServiceDirectory, PosixFilePermissions.fromString("rwx------"));
+        Files.deleteIfExists(onionServiceDirectory.resolve("hostname"));
         for (String keyFile : List.of("hs_ed25519_secret_key", "hs_ed25519_public_key")) {
-            Files.write(hiddenServiceDirectory.resolve(keyFile), fixture(keyFile));
-            Files.setPosixFilePermissions(hiddenServiceDirectory.resolve(keyFile), PosixFilePermissions.fromString("rw-------"));
+            Files.write(onionServiceDirectory.resolve(keyFile), fixture(keyFile));
+            Files.setPosixFilePermissions(onionServiceDirectory.resolve(keyFile), PosixFilePermissions.fromString("rw-------"));
         }
 
         String expectedHostname = new String(fixture("hostname"), StandardCharsets.UTF_8).trim();
 
-        HiddenServiceDefinition hiddenService = hiddenService(hiddenServiceDirectory.toFile(), 21021);
-        try (EmbeddedTorClient _ = EmbeddedTorClient.start(workingDirectory, List.of(hiddenService), STARTUP_TIMEOUT)) {
+        OnionServiceDefinition onionService = onionService(onionServiceDirectory.toFile(), 21021);
+        try (EmbeddedTorClient _ = EmbeddedTorClient.start(workingDirectory, List.of(onionService), STARTUP_TIMEOUT)) {
             assertThat("onion address is derived from the existing key",
-                    hiddenService.getVirtualHostUncached().orElseThrow(), is(expectedHostname));
+                    onionService.getVirtualHostUncached().orElseThrow(), is(expectedHostname));
         }
     }
 
     @Test
-    void itShouldFailIfHiddenServiceCannotBeCreatedAndReleaseWorkingDirectory() throws IOException {
+    void itShouldFailIfOnionServiceCannotBeCreatedAndReleaseWorkingDirectory() throws IOException {
         File workingDirectory = workingDirectory("invalid-directory");
         Path notADirectory = workingDirectory.toPath().resolve("not_a_directory");
         Files.createDirectories(workingDirectory.toPath());
         Files.writeString(notADirectory, "this is a file, not a directory");
 
-        List<HiddenServiceDefinition> hiddenServices = List.of(hiddenService(notADirectory.toFile(), 21022));
+        List<OnionServiceDefinition> onionServices = List.of(onionService(notADirectory.toFile(), 21022));
 
         IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> EmbeddedTorClient.start(workingDirectory, hiddenServices, STARTUP_TIMEOUT));
+                () -> EmbeddedTorClient.start(workingDirectory, onionServices, STARTUP_TIMEOUT));
         assertThat(e.getMessage(), containsString("Could not start Tor"));
 
         // the working directory has been released: a second attempt fails for the same reason, not as "already running"
         IllegalStateException retry = assertThrows(IllegalStateException.class,
-                () -> EmbeddedTorClient.start(workingDirectory, hiddenServices, STARTUP_TIMEOUT));
+                () -> EmbeddedTorClient.start(workingDirectory, onionServices, STARTUP_TIMEOUT));
         assertThat(retry.getMessage(), containsString("Could not start Tor"));
     }
 
     private static byte[] fixture(String name) throws IOException {
-        try (InputStream in = EmbeddedTorClientHiddenServiceIntegrationTest.class.getResourceAsStream("onion-service-fixture/" + name)) {
+        try (InputStream in = EmbeddedTorClientOnionServiceIntegrationTest.class.getResourceAsStream("onion-service-fixture/" + name)) {
             return Objects.requireNonNull(in, "missing fixture " + name).readAllBytes();
         }
     }

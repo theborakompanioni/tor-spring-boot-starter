@@ -16,8 +16,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.tbk.tor.ExternalTorClient;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.ImageFromDockerfile;
@@ -89,8 +89,8 @@ class ExternalTorIntegrationTest {
     }
 
     @Test
-    void itShouldNotPublishApplicationAsHiddenService() {
-        assertThat(applicationContext.getBeansOfType(HiddenServiceDefinition.class).values(), is(empty()));
+    void itShouldNotPublishApplicationAsOnionService() {
+        assertThat(applicationContext.getBeansOfType(OnionServiceDefinition.class).values(), is(empty()));
     }
 
     // the real tor network sometimes drops a connection, e.g. at an exit relay: retry on network errors

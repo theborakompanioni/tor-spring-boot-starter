@@ -29,9 +29,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "server.port=13337",
         "management.server.port=13337",
         "management.endpoint.health.show-details=always",
-        "management.health.hiddenService.enabled=false"
+        "management.health.onionService.enabled=false"
 })
-class DisabledHiddenServiceHealthIndicatorIntegrationTest {
+class DisabledOnionServiceHealthIndicatorIntegrationTest {
 
     // the default working directory, with the directory of the tor network: tor only has to connect
     @BeforeAll
@@ -40,11 +40,11 @@ class DisabledHiddenServiceHealthIndicatorIntegrationTest {
     }
 
     @SpringBootApplication
-    public static class HiddenServiceTestApplication {
+    public static class OnionServiceTestApplication {
 
         public static void main(String[] args) {
             new SpringApplicationBuilder()
-                    .sources(HiddenServiceTestApplication.class)
+                    .sources(OnionServiceTestApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(args);
         }
@@ -54,16 +54,16 @@ class DisabledHiddenServiceHealthIndicatorIntegrationTest {
     private MockMvc mockMvc;
 
     @Test
-    void itShouldCheckHiddenServiceHealthEndpointDoesNotExist() throws Exception {
-        mockMvc.perform(get("/actuator/health/hiddenService"))
+    void itShouldCheckOnionServiceHealthEndpointDoesNotExist() throws Exception {
+        mockMvc.perform(get("/actuator/health/onionService"))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void itShouldNotAddHiddenServiceInformationToHealthEndpoint() throws Exception {
+    void itShouldNotAddOnionServiceInformationToHealthEndpoint() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(jsonPath("status").value(Status.UP.getCode()))
-                .andExpect(jsonPath("components.hiddenService").doesNotExist())
+                .andExpect(jsonPath("components.onionService").doesNotExist())
                 .andExpect(status().isOk());
     }
 }

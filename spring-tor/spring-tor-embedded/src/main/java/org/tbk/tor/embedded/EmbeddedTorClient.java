@@ -15,8 +15,8 @@ import io.matthewnelson.kmp.tor.runtime.core.ctrl.TorCmd;
 import io.matthewnelson.kmp.tor.runtime.core.net.IPSocketAddress;
 import io.matthewnelson.kmp.tor.runtime.core.net.Port;
 import lombok.extern.slf4j.Slf4j;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.Closeable;
 import java.io.File;
@@ -123,18 +123,18 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * {@link #start(File, List, Duration, BootstrapStallPolicy)}.
      *
      * @param workingDirectory directory for Tor's executable, data and cache
-     * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
+     * @param onionServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
      * @param startupTimeout   how long to wait for Tor to become ready
      * @return a running client; close it to stop Tor
-     * @throws IllegalArgumentException if a hidden service targets another address
+     * @throws IllegalArgumentException if an onion service targets another address
      * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, if the calling
      *                                  thread is interrupted (its interrupt status is preserved), or if the working
      *                                  directory is in use or was used with other onion services before
      */
     public static EmbeddedTorClient start(File workingDirectory,
-                                          List<HiddenServiceDefinition> hiddenServices,
+                                          List<OnionServiceDefinition> onionServices,
                                           Duration startupTimeout) {
-        return start(workingDirectory, hiddenServices, startupTimeout,
+        return start(workingDirectory, onionServices, startupTimeout,
                 BootstrapStallPolicy.restartAfterNoProgress(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
     }
 
@@ -145,24 +145,24 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * bootstrap is stuck, as long as the startup timeout allows.
      *
      * @param workingDirectory directory for Tor's executable, data and cache
-     * @param hiddenServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
+     * @param onionServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
      * @param startupTimeout   how long to wait for Tor to become ready
      * @param stallPolicy      decides when a Tor that is not ready yet is restarted; asked on the calling thread
      * @return a running client; close it to stop Tor
      * @throws NullPointerException     if the startup timeout or the policy is null
-     * @throws IllegalArgumentException if a hidden service targets another address
+     * @throws IllegalArgumentException if an onion service targets another address
      * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, if the policy
      *                                  throws or returns no action (the policy's exception is the cause), if the
      *                                  calling thread is interrupted (its interrupt status is preserved), or if
      *                                  the working directory is in use or was used with other onion services before
      */
     public static EmbeddedTorClient start(File workingDirectory,
-                                          List<HiddenServiceDefinition> hiddenServices,
+                                          List<OnionServiceDefinition> onionServices,
                                           Duration startupTimeout,
                                           BootstrapStallPolicy stallPolicy) {
         requireNonNull(startupTimeout);
         requireNonNull(stallPolicy, "stallPolicy");
-        hiddenServices.forEach(EmbeddedTorClient::requireLocalTarget);
+        onionServices.forEach(EmbeddedTorClient::requireLocalTarget);
         if (leavesNoTimeForRestart(startupTimeout, stallPolicy)) {
             log.warn("The startup timeout of {}s leaves no time to restart Tor if it gets stuck: it is restarted if its "
                     + "bootstrap makes no progress for {}s. Consider a longer startup timeout or a shorter stall timeout.",
@@ -175,11 +175,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         }
 
         File directory = workingDirectory.getAbsoluteFile().toPath().normalize().toFile();
-        acquire(directory, hiddenServices);
+        acquire(directory, onionServices);
 
         EmbeddedTorClient client = null;
         try {
-            client = new EmbeddedTorClient(directory, createRuntime(directory, hiddenServices));
+            client = new EmbeddedTorClient(directory, createRuntime(directory, onionServices));
             client.bootstrap(startupTimeout, stallPolicy);
             return client;
         } catch (InterruptedException e) {
@@ -256,15 +256,15 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * reach an onion service before it is published asks each directory responsible for it only once within
      * 15 minutes: afterwards, the service seems unreachable to that client for the rest of this time.
      *
-     * @param hiddenService an onion service of this client
+     * @param onionService an onion service of this client
      * @return true if it has been published, false if not yet, if it is not an onion service of this client or if
      *         the client has been closed
      */
-    public boolean isPublished(HiddenServiceDefinition hiddenService) {
+    public boolean isPublished(OnionServiceDefinition onionService) {
         if (closed.get()) {
             return false;
         }
-        return hiddenService.getVirtualHost()
+        return onionService.getVirtualHost()
                 .map(host -> host.endsWith(ONION_SUFFIX) ? host.substring(0, host.length() - ONION_SUFFIX.length()) : host)
                 .filter(publishedOnionAddresses::contains)
                 .isPresent();
@@ -490,7 +490,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         return message;
     }
 
-    private static TorRuntime createRuntime(File workingDirectory, List<HiddenServiceDefinition> hiddenServices) {
+    private static TorRuntime createRuntime(File workingDirectory, List<OnionServiceDefinition> onionServices) {
         TorRuntime.Environment environment = TorRuntime.Environment.Builder(
                 workingDirectory,
                 new File(workingDirectory, "cache"),
@@ -501,7 +501,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
         // returns the existing runtime (and ignores this configuration) if one was created for the environment before
         return TorRuntime.Builder(environment, builder -> builder
-                .config((config, env) -> configure(config, hiddenServices))
+                .config((config, env) -> configure(config, onionServices))
                 // tor only reports events that have been requested: publication of onion services (see isPublished)
                 .required(TorEvent.HS_DESC.INSTANCE)
                 .observerStatic(RuntimeEvent.ERROR.INSTANCE, it -> log.warn("Tor runtime error", it))
@@ -509,28 +509,28 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                 .observerStatic(RuntimeEvent.LOG.INFO.INSTANCE, EmbeddedTorClient::logInfo));
     }
 
-    static void configure(TorConfig.BuilderScope config, List<HiddenServiceDefinition> hiddenServices) {
+    static void configure(TorConfig.BuilderScope config, List<OnionServiceDefinition> onionServices) {
         // let tor choose a free port: kmp-tor would use 9050 if it seems to be free, but another tor starting at the same
         // time can bind it first, and starting fails with "Failed to bind one of the listener ports".
         // __SocksPort is tor's variant of SocksPort that SAVECONF does not write to the torrc; kmp-tor uses it, too.
         config.configure(TorOption.__SocksPort.INSTANCE, BuilderScopePort.Socks::auto);
-        hiddenServices.forEach(it -> configureHiddenService(config, it));
+        onionServices.forEach(it -> configureOnionService(config, it));
     }
 
-    private static void configureHiddenService(TorConfig.BuilderScope config, HiddenServiceDefinition hiddenService) {
+    private static void configureOnionService(TorConfig.BuilderScope config, OnionServiceDefinition onionService) {
         // kmp-tor configures the target port only: tor forwards to 127.0.0.1, see requireLocalTarget
         config.tryConfigure(TorOption.HiddenServiceDir.INSTANCE, hs -> hs
-                .directory(hiddenService.getDirectory().getAbsoluteFile())
+                .directory(onionService.getDirectory().getAbsoluteFile())
                 .version(ONION_SERVICE_VERSION)
-                .port(Port.get(hiddenService.getVirtualPort()), port -> port.target(Port.get(hiddenService.getPort()))));
+                .port(Port.get(onionService.getVirtualPort()), port -> port.target(Port.get(onionService.getPort()))));
     }
 
-    private static synchronized void acquire(File workingDirectory, List<HiddenServiceDefinition> hiddenServices) {
+    private static synchronized void acquire(File workingDirectory, List<OnionServiceDefinition> onionServices) {
         if (RUNNING_WORKING_DIRECTORIES.containsKey(workingDirectory)) {
             throw new IllegalStateException("Tor is already running in working directory " + workingDirectory);
         }
 
-        List<String> configuration = hiddenServices.stream()
+        List<String> configuration = onionServices.stream()
                 .map(it -> String.format("%s %d %d", it.getDirectory().getAbsolutePath(), it.getVirtualPort(), it.getPort()))
                 .toList();
         List<String> existingConfiguration = CONFIGURATION_BY_WORKING_DIRECTORY.get(workingDirectory);
@@ -601,18 +601,18 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * kmp-tor lets onion services forward traffic to {@code 127.0.0.1} only. The service must listen there, either
      * directly or on all interfaces (a wildcard address).
      */
-    static void requireLocalTarget(HiddenServiceDefinition hiddenService) {
+    static void requireLocalTarget(OnionServiceDefinition onionService) {
         InetAddress host;
         try {
-            host = InetAddress.getByName(hiddenService.getHost());
+            host = InetAddress.getByName(onionService.getHost());
         } catch (UnknownHostException e) {
-            throw new IllegalArgumentException("Cannot resolve host of hidden service " + hiddenService.getName(), e);
+            throw new IllegalArgumentException("Cannot resolve host of onion service " + onionService.getName(), e);
         }
         if (!host.isAnyLocalAddress() && !"127.0.0.1".equals(host.getHostAddress())) {
             throw new IllegalArgumentException(String.format(
-                    "Hidden service '%s' targets host '%s': embedded Tor forwards onion service traffic to 127.0.0.1, "
+                    "Onion service '%s' targets host '%s': embedded Tor forwards onion service traffic to 127.0.0.1, "
                             + "hence the service must listen on 127.0.0.1 or on all interfaces",
-                    hiddenService.getName(), hiddenService.getHost()));
+                    onionService.getName(), onionService.getHost()));
         }
     }
 

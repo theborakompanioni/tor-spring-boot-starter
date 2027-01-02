@@ -17,8 +17,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.embedded.TorCacheSeed;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.File;
 import java.util.Map;
@@ -43,11 +43,11 @@ class OnionLocationHeaderFilterIntegrationTest {
     }
 
     @SpringBootApplication
-    public static class HiddenServiceTestApplication {
+    public static class OnionServiceTestApplication {
 
         public static void main(String[] args) {
             new SpringApplicationBuilder()
-                    .sources(HiddenServiceTestApplication.class)
+                    .sources(OnionServiceTestApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(args);
         }
@@ -70,7 +70,7 @@ class OnionLocationHeaderFilterIntegrationTest {
 
 
     @Autowired
-    private HiddenServiceDefinition hiddenService;
+    private OnionServiceDefinition onionService;
 
     @Test
     void itShouldNotAddHeaderIfRequestIsNotSecure() throws Exception {
@@ -82,7 +82,7 @@ class OnionLocationHeaderFilterIntegrationTest {
 
     @Test
     void itShouldAddHeaderIfRequestIsSecure() throws Exception {
-        String expectedHeaderValue = String.format("http://%s/hello", hiddenService.getVirtualHostOrThrow());
+        String expectedHeaderValue = String.format("http://%s/hello", onionService.getVirtualHostOrThrow());
 
         mockMvc.perform(get("/hello").secure(true))
                 .andExpect(header().string("Onion-Location", expectedHeaderValue))

@@ -7,7 +7,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.RetryingTest;
-import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.http.client.SimpleTorHttpClient5Builder;
 
 import java.io.File;
@@ -30,8 +30,8 @@ class EmbeddedTorClientIntegrationTest {
 
     private static final File WORKING_DIRECTORY = new File("build/tmp/embedded-tor-working-dir");
 
-    private final HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
-            .directory(new File(WORKING_DIRECTORY, "test_hidden_service"))
+    private final OnionServiceDefinition onionService = OnionServiceDefinition.builder()
+            .directory(new File(WORKING_DIRECTORY, "test_onion_service"))
             .virtualPort(80)
             .host("127.0.0.1")
             .port(21011)
@@ -41,7 +41,7 @@ class EmbeddedTorClientIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        this.sut = EmbeddedTorClient.start(TorCacheSeed.seed(WORKING_DIRECTORY), List.of(hiddenService), Duration.ofSeconds(120));
+        this.sut = EmbeddedTorClient.start(TorCacheSeed.seed(WORKING_DIRECTORY), List.of(onionService), Duration.ofSeconds(120));
     }
 
     @AfterEach
@@ -83,11 +83,11 @@ class EmbeddedTorClientIntegrationTest {
 
     @Test
     void itShouldRejectSecondClientInSameWorkingDirectory() {
-        List<HiddenServiceDefinition> hiddenServices = List.of(hiddenService);
+        List<OnionServiceDefinition> onionServices = List.of(onionService);
         Duration timeout = Duration.ofSeconds(1);
 
         IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> EmbeddedTorClient.start(WORKING_DIRECTORY, hiddenServices, timeout));
+                () -> EmbeddedTorClient.start(WORKING_DIRECTORY, onionServices, timeout));
 
         assertThat(e.getMessage(), containsString("already running"));
     }
@@ -96,18 +96,18 @@ class EmbeddedTorClientIntegrationTest {
     void itShouldRejectOtherOnionServicesInSameWorkingDirectory() {
         sut.close();
 
-        List<HiddenServiceDefinition> otherHiddenServices = List.of();
+        List<OnionServiceDefinition> otherOnionServices = List.of();
         Duration timeout = Duration.ofSeconds(1);
 
         IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> EmbeddedTorClient.start(WORKING_DIRECTORY, otherHiddenServices, timeout));
+                () -> EmbeddedTorClient.start(WORKING_DIRECTORY, otherOnionServices, timeout));
 
         assertThat(e.getMessage(), containsString("other onion services"));
     }
 
     @Test
-    void itShouldPublishHiddenService() {
-        String virtualHost = hiddenService.getVirtualHostUncached()
+    void itShouldPublishOnionService() {
+        String virtualHost = onionService.getVirtualHostUncached()
                 .orElseThrow(() -> new IllegalStateException("hostname file has not been written"));
 
         // v3 onion addresses consist of 56 base32 characters

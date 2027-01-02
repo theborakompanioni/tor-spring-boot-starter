@@ -16,8 +16,8 @@ import org.springframework.boot.web.server.context.WebServerPortFileWriter;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -53,34 +53,34 @@ public class TorExampleApplication {
     private HttpClient torHttpClient;
 
     @Autowired
-    @Qualifier("applicationHiddenServiceDefinition")
-    private HiddenServiceDefinition applicationHiddenServiceDefinition;
+    @Qualifier("applicationOnionServiceDefinition")
+    private OnionServiceDefinition applicationOnionServiceDefinition;
 
     @Bean
     @Profile("!test")
-    public ApplicationRunner applicationHiddenServiceInfoRunner() {
-        return _ -> logHiddenServiceInfo(applicationHiddenServiceDefinition);
+    public ApplicationRunner applicationOnionServiceInfoRunner() {
+        return _ -> logOnionServiceInfo(applicationOnionServiceDefinition);
     }
 
     @Bean
     @Profile("!test")
-    public ApplicationRunner allOtherHiddenServicesInfoRunner(List<HiddenServiceDefinition> hiddenServices) {
-        return _ -> hiddenServices.stream()
-                .filter(val -> val != applicationHiddenServiceDefinition)
-                .forEach(this::logHiddenServiceInfo);
+    public ApplicationRunner allOtherOnionServicesInfoRunner(List<OnionServiceDefinition> onionServices) {
+        return _ -> onionServices.stream()
+                .filter(val -> val != applicationOnionServiceDefinition)
+                .forEach(this::logOnionServiceInfo);
     }
 
-    private void logHiddenServiceInfo(HiddenServiceDefinition hiddenService) {
-        Optional<String> httpUrl = hiddenService.getVirtualHost()
-                .map(val -> "http://" + val + ":" + hiddenService.getVirtualPort());
+    private void logOnionServiceInfo(OnionServiceDefinition onionService) {
+        Optional<String> httpUrl = onionService.getVirtualHost()
+                .map(val -> "http://" + val + ":" + onionService.getVirtualPort());
 
         log.info("=================================================");
         log.info("url: {}", httpUrl.orElse("unavailable"));
-        log.info("virtual host: {}", hiddenService.getVirtualHost().orElse("unknown"));
-        log.info("virtual port: {}", hiddenService.getVirtualPort());
-        log.info("host: {}", hiddenService.getHost());
-        log.info("port: {}", hiddenService.getPort());
-        log.info("directory: {}", hiddenService.getDirectory().getAbsolutePath());
+        log.info("virtual host: {}", onionService.getVirtualHost().orElse("unknown"));
+        log.info("virtual port: {}", onionService.getVirtualPort());
+        log.info("host: {}", onionService.getHost());
+        log.info("port: {}", onionService.getPort());
+        log.info("directory: {}", onionService.getDirectory().getAbsolutePath());
         httpUrl.ifPresent(url -> {
             log.info("-------------------------------------------------");
             try {

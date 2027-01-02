@@ -19,14 +19,14 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.ApplicationContext;
 import org.tbk.tor.ExternalTorClient;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
 import org.tbk.tor.embedded.BootstrapStatus;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.embedded.TorCacheSeed;
-import org.tbk.tor.hs.HiddenServiceDefinition;
-import org.tbk.tor.spring.actuate.health.HiddenServicePublicationStatus;
+import org.tbk.tor.spring.actuate.health.OnionServicePublicationStatus;
 
 import java.io.File;
 import java.io.IOException;
@@ -51,7 +51,7 @@ class TorAutoConfigurationTest {
 
     // order of the autoconfig classes is important here!
     private static final Class<?>[] autoConfigClasses = new Class[]{
-            TorHiddenServiceAutoConfiguration.class,
+            TorOnionServiceAutoConfiguration.class,
             TorAutoConfiguration.class,
             TorHttpClientAutoConfiguration.class,
             TorHealthContributorAutoConfiguration.class,
@@ -66,8 +66,8 @@ class TorAutoConfigurationTest {
 
     // these beans will be created when "autoPublishEnabled" is true and the app is a web application
     private static final List<String> autoPublishEnabledAndWebAppBeanNames = ImmutableList.<String>builder()
-            .add("applicationHiddenServiceDefinition")
-            .add("hiddenServiceInfoContributor")
+            .add("applicationOnionServiceDefinition")
+            .add("onionServiceInfoContributor")
             .add("onionLocationHeaderFilter")
             .build();
 
@@ -76,7 +76,7 @@ class TorAutoConfigurationTest {
     private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner();
 
     // kmp-tor fixes the configuration of a working directory when tor is started the first time in a JVM,
-    // hence tests that start tor with different hidden services must use separate working directories.
+    // hence tests that start tor with different onion services must use separate working directories.
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "test directories are constant")
     private static String workingDirectory(String name) {
         File directory = TorCacheSeed.seed(new File("build/tmp/tor-autoconfiguration-test/" + name));
@@ -84,7 +84,7 @@ class TorAutoConfigurationTest {
     }
 
     private static ServerProperties serverProperties() {
-        // fake a running webserver for the hidden service to bind to
+        // fake a running webserver for the onion service to bind to
         ServerProperties serverProperties = new ServerProperties();
         serverProperties.setPort(13337);
         return serverProperties;
@@ -108,8 +108,8 @@ class TorAutoConfigurationTest {
                     Map<String, TorClient> torClientBeans = context.getBeansOfType(TorClient.class);
                     assertThat(torClientBeans.values(), is(empty()));
 
-                    Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
-                    assertThat(hiddenServiceBeans.values(), is(empty()));
+                    Map<String, OnionServiceDefinition> onionServiceBeans = context.getBeansOfType(OnionServiceDefinition.class);
+                    assertThat(onionServiceBeans.values(), is(empty()));
                 });
     }
 
@@ -127,8 +127,8 @@ class TorAutoConfigurationTest {
                     assertThat("injectable as EmbeddedTorClient, e.g. for newIdentity()",
                             context.getBean(EmbeddedTorClient.class), is(sameInstance(context.getBean(TorClient.class))));
 
-                    Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
-                    assertThat(hiddenServiceBeans.values(), is(empty()));
+                    Map<String, OnionServiceDefinition> onionServiceBeans = context.getBeansOfType(OnionServiceDefinition.class);
+                    assertThat(onionServiceBeans.values(), is(empty()));
                 });
     }
 
@@ -143,16 +143,16 @@ class TorAutoConfigurationTest {
                         assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
                     });
 
-                    Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
-                    assertThat(hiddenServiceBeans.values(), hasSize(1));
+                    Map<String, OnionServiceDefinition> onionServiceBeans = context.getBeansOfType(OnionServiceDefinition.class);
+                    assertThat(onionServiceBeans.values(), hasSize(1));
 
-                    HiddenServiceDefinition hiddenService = context.getBean(HiddenServiceDefinition.class);
-                    assertThat("hidden service has been created", hiddenService.getVirtualHostUncached().isPresent(), is(true));
+                    OnionServiceDefinition onionService = context.getBean(OnionServiceDefinition.class);
+                    assertThat("onion service has been created", onionService.getVirtualHostUncached().isPresent(), is(true));
 
-                    // the embedded tor tells the health indicator when it has published the hidden service
-                    assertThat(context.getBean(HiddenServicePublicationStatus.class).isPublished(hiddenService),
-                            is(context.getBean(EmbeddedTorClient.class).isPublished(hiddenService)));
-                    assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
+                    // the embedded tor tells the health indicator when it has published the onion service
+                    assertThat(context.getBean(OnionServicePublicationStatus.class).isPublished(onionService),
+                            is(context.getBean(EmbeddedTorClient.class).isPublished(onionService)));
+                    assertThat(context.containsBean("onionServiceHealthContributor"), is(true));
                 });
     }
 
@@ -172,8 +172,8 @@ class TorAutoConfigurationTest {
                         assertThat(name + " is available as bean", beanWithNameIsAvailable, is(true));
                     });
 
-                    Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
-                    assertThat(hiddenServiceBeans.values(), is(empty()));
+                    Map<String, OnionServiceDefinition> onionServiceBeans = context.getBeansOfType(OnionServiceDefinition.class);
+                    assertThat(onionServiceBeans.values(), is(empty()));
                 });
     }
 
@@ -206,8 +206,8 @@ class TorAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
 
-                    Map<String, HiddenServiceDefinition> hiddenServiceBeans = context.getBeansOfType(HiddenServiceDefinition.class);
-                    assertThat(hiddenServiceBeans.values(), is(empty()));
+                    Map<String, OnionServiceDefinition> onionServiceBeans = context.getBeansOfType(OnionServiceDefinition.class);
+                    assertThat(onionServiceBeans.values(), is(empty()));
                 });
     }
 
@@ -237,11 +237,11 @@ class TorAutoConfigurationTest {
     }
 
     @Test
-    void userDefinedHiddenServicesAreUsedInExternalMode(@TempDir Path hiddenServiceDirectory) throws IOException {
-        // e.g. a tor sidecar container publishes the application and shares its hidden service directory
-        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
-        HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
-                .directory(hiddenServiceDirectory.toFile())
+    void userDefinedOnionServicesAreUsedInExternalMode(@TempDir Path onionServiceDirectory) throws IOException {
+        // e.g. a tor sidecar container publishes the application and shares its onion service directory
+        Files.writeString(onionServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
+        OnionServiceDefinition onionService = OnionServiceDefinition.builder()
+                .directory(onionServiceDirectory.toFile())
                 .virtualPort(80)
                 .host("127.0.0.1")
                 .port(13337)
@@ -250,25 +250,25 @@ class TorAutoConfigurationTest {
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues("org.tbk.tor.mode=external", "server.port=13337")
                 .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
-                .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
+                .withBean("sidecarOnionService", OnionServiceDefinition.class, () -> onionService)
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
-                    assertThat(context.containsBean("applicationHiddenServiceDefinition"), is(false));
+                    assertThat(context.containsBean("applicationOnionServiceDefinition"), is(false));
                     assertThat(context.containsBean("onionLocationHeaderFilter"), is(true));
-                    assertThat(context.containsBean("hiddenServiceInfoContributor"), is(true));
-                    assertThat(context.getBean(HiddenServiceDefinition.class).getVirtualHost().orElseThrow(), is("external.onion"));
-                    // the publication by an external tor cannot be observed: its hidden services are checked right away
-                    assertThat(context.getBeansOfType(HiddenServicePublicationStatus.class).values(), is(empty()));
-                    assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
+                    assertThat(context.containsBean("onionServiceInfoContributor"), is(true));
+                    assertThat(context.getBean(OnionServiceDefinition.class).getVirtualHost().orElseThrow(), is("external.onion"));
+                    // the publication by an external tor cannot be observed: its onion services are checked right away
+                    assertThat(context.getBeansOfType(OnionServicePublicationStatus.class).values(), is(empty()));
+                    assertThat(context.containsBean("onionServiceHealthContributor"), is(true));
                 });
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void hiddenServiceHealthRequestsOnlyPublishedHiddenServices(boolean published, @TempDir Path hiddenServiceDirectory) throws IOException {
-        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
-        HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
-                .directory(hiddenServiceDirectory.toFile())
+    void onionServiceHealthRequestsOnlyPublishedOnionServices(boolean published, @TempDir Path onionServiceDirectory) throws IOException {
+        Files.writeString(onionServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
+        OnionServiceDefinition onionService = OnionServiceDefinition.builder()
+                .directory(onionServiceDirectory.toFile())
                 .virtualPort(80)
                 .host("127.0.0.1")
                 .port(13337)
@@ -278,13 +278,13 @@ class TorAutoConfigurationTest {
 
         this.contextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues("org.tbk.tor.mode=external")
-                .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
+                .withBean("sidecarOnionService", OnionServiceDefinition.class, () -> onionService)
                 .withBean("torHttpClient", CloseableHttpClient.class, () -> torHttpClient)
                 // e.g. user-defined: the health indicator uses it
-                .withBean(HiddenServicePublicationStatus.class, () -> _ -> published)
+                .withBean(OnionServicePublicationStatus.class, () -> _ -> published)
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
-                    Health health = context.getBean("hiddenServiceHealthContributor", HealthIndicator.class).health();
+                    Health health = context.getBean("onionServiceHealthContributor", HealthIndicator.class).health();
 
                     assertThat(health.getStatus(), is(Status.DOWN));
                     if (published) {
@@ -297,10 +297,10 @@ class TorAutoConfigurationTest {
     }
 
     @Test
-    void hiddenServiceHealthWorksWithoutEmbeddedModule(@TempDir Path hiddenServiceDirectory) throws IOException {
-        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
-        HiddenServiceDefinition hiddenService = HiddenServiceDefinition.builder()
-                .directory(hiddenServiceDirectory.toFile())
+    void onionServiceHealthWorksWithoutEmbeddedModule(@TempDir Path onionServiceDirectory) throws IOException {
+        Files.writeString(onionServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
+        OnionServiceDefinition onionService = OnionServiceDefinition.builder()
+                .directory(onionServiceDirectory.toFile())
                 .virtualPort(80)
                 .host("127.0.0.1")
                 .port(13337)
@@ -309,11 +309,11 @@ class TorAutoConfigurationTest {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
                 .withClassLoader(new FilteredClassLoader("org.tbk.tor.embedded"))
                 .withPropertyValues("org.tbk.tor.mode=external")
-                .withBean("sidecarHiddenService", HiddenServiceDefinition.class, () -> hiddenService)
+                .withBean("sidecarOnionService", OnionServiceDefinition.class, () -> onionService)
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
-                    assertThat(context.containsBean("hiddenServiceHealthContributor"), is(true));
-                    assertThat(context.getBeansOfType(HiddenServicePublicationStatus.class).values(), is(empty()));
+                    assertThat(context.containsBean("onionServiceHealthContributor"), is(true));
+                    assertThat(context.getBeansOfType(OnionServicePublicationStatus.class).values(), is(empty()));
                 });
     }
 
@@ -329,7 +329,7 @@ class TorAutoConfigurationTest {
                             .map(Throwable::getMessage)
                             .toList()
                             .toString();
-                    assertThat(messages, containsString("Cannot publish hidden service for application"));
+                    assertThat(messages, containsString("Cannot publish onion service for application"));
                     assertThat(messages, containsString("org.tbk.tor.auto-publish-enabled=false"));
                 });
     }

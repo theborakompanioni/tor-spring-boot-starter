@@ -38,9 +38,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "server.port=13337",
         "management.server.port=13337",
         "management.endpoint.health.show-details=always",
-        "management.health.hiddenService.enabled=true"
+        "management.health.onionService.enabled=true"
 })
-class EnabledHiddenServiceHealthIndicatorIntegrationTest {
+class EnabledOnionServiceHealthIndicatorIntegrationTest {
     private static final CombinableMatcher<String> jsonPathStatusUpOrDownMatcher = either(is(Status.UP.getCode()))
             .or(is(Status.DOWN.getCode()));
     private static final CombinableMatcher<Integer> statusOkOrUnavailableMatcher = either(is(WebEndpointResponse.STATUS_OK))
@@ -53,11 +53,11 @@ class EnabledHiddenServiceHealthIndicatorIntegrationTest {
     }
 
     @SpringBootApplication
-    public static class HiddenServiceTestApplication {
+    public static class OnionServiceTestApplication {
 
         public static void main(String[] args) {
             new SpringApplicationBuilder()
-                    .sources(HiddenServiceTestApplication.class)
+                    .sources(OnionServiceTestApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(args);
         }
@@ -79,11 +79,11 @@ class EnabledHiddenServiceHealthIndicatorIntegrationTest {
     private MockMvc mockMvc;
 
     @Test
-    void itShouldCheckHiddenServiceHealthEndpoint() throws Exception {
+    void itShouldCheckOnionServiceHealthEndpoint() throws Exception {
         // here we just check if the response is well-formed
-        // after the start the hidden service might not yet be reachable and return 503 DOWN
+        // after the start the onion service might not yet be reachable and return 503 DOWN
         // if we are lucky we get 200 UP - but this is not important in this test case
-        mockMvc.perform(get("/actuator/health/hiddenService"))
+        mockMvc.perform(get("/actuator/health/onionService"))
                 .andExpect(jsonPath("status").value(jsonPathStatusUpOrDownMatcher))
                 .andExpect(jsonPath("details.name").exists())
                 .andExpect(jsonPath("details.host").exists())
@@ -94,18 +94,18 @@ class EnabledHiddenServiceHealthIndicatorIntegrationTest {
     }
 
     @Test
-    void itShouldAddHiddenServiceInformationToHealthEndpoint() throws Exception {
+    void itShouldAddOnionServiceInformationToHealthEndpoint() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andDo(print())
                 .andExpect(jsonPath("status").value(jsonPathStatusUpOrDownMatcher))
-                .andExpect(jsonPath("components.hiddenService").exists())
-                .andExpect(jsonPath("components.hiddenService.status").value(jsonPathStatusUpOrDownMatcher))
-                .andExpect(jsonPath("components.hiddenService.details").exists())
-                .andExpect(jsonPath("components.hiddenService.details.name").exists())
-                .andExpect(jsonPath("components.hiddenService.details.host").exists())
-                .andExpect(jsonPath("components.hiddenService.details.port").exists())
-                .andExpect(jsonPath("components.hiddenService.details.virtual_host").exists())
-                .andExpect(jsonPath("components.hiddenService.details.virtual_port").exists())
+                .andExpect(jsonPath("components.onionService").exists())
+                .andExpect(jsonPath("components.onionService.status").value(jsonPathStatusUpOrDownMatcher))
+                .andExpect(jsonPath("components.onionService.details").exists())
+                .andExpect(jsonPath("components.onionService.details.name").exists())
+                .andExpect(jsonPath("components.onionService.details.host").exists())
+                .andExpect(jsonPath("components.onionService.details.port").exists())
+                .andExpect(jsonPath("components.onionService.details.virtual_host").exists())
+                .andExpect(jsonPath("components.onionService.details.virtual_port").exists())
                 .andExpect(status().is(statusOkOrUnavailableMatcher));
     }
 }

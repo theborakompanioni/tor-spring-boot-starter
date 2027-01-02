@@ -12,7 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
-import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.HealthCheckProperties;
 
 import java.io.IOException;
@@ -28,23 +28,23 @@ import static org.hamcrest.Matchers.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-class HiddenServiceHealthIndicatorTest {
+class OnionServiceHealthIndicatorTest {
 
     private static final HealthCheckProperties HEALTH_CHECK_PROPERTIES = new HealthCheckProperties(Duration.ofSeconds(5), "/health");
 
     @TempDir
-    Path hiddenServiceDirectory;
+    Path onionServiceDirectory;
 
     private CloseableHttpClient torHttpClient;
 
-    private HiddenServiceDefinition hiddenService;
+    private OnionServiceDefinition onionService;
 
     @BeforeEach
     void setUp() {
         this.torHttpClient = mock(CloseableHttpClient.class);
-        this.hiddenService = HiddenServiceDefinition.builder()
+        this.onionService = OnionServiceDefinition.builder()
                 .name("test")
-                .directory(hiddenServiceDirectory.toFile())
+                .directory(onionServiceDirectory.toFile())
                 .virtualPort(80)
                 .host("127.0.0.1")
                 .port(8080)
@@ -52,11 +52,11 @@ class HiddenServiceHealthIndicatorTest {
     }
 
     private Health health() {
-        return new HiddenServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, hiddenService, torHttpClient).health();
+        return new OnionServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, onionService, torHttpClient).health();
     }
 
     private void writeHostname() throws IOException {
-        Files.writeString(hiddenServiceDirectory.resolve("hostname"), "test.onion\n", StandardCharsets.UTF_8);
+        Files.writeString(onionServiceDirectory.resolve("hostname"), "test.onion\n", StandardCharsets.UTF_8);
     }
 
     @Test
@@ -69,7 +69,7 @@ class HiddenServiceHealthIndicatorTest {
     }
 
     @Test
-    void itShouldBeUpIfHiddenServiceResponds() throws IOException {
+    void itShouldBeUpIfOnionServiceResponds() throws IOException {
         writeHostname();
         CloseableHttpResponse response = mock(CloseableHttpResponse.class);
         when(response.getStatusLine()).thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, 200, "OK"));
@@ -89,7 +89,7 @@ class HiddenServiceHealthIndicatorTest {
     }
 
     @Test
-    void itShouldBeDownIfHiddenServiceIsUnreachable() throws IOException {
+    void itShouldBeDownIfOnionServiceIsUnreachable() throws IOException {
         writeHostname();
         when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
 
@@ -103,7 +103,7 @@ class HiddenServiceHealthIndicatorTest {
     void itShouldBeDownWithoutRequestIfNotPublishedYet() throws IOException {
         writeHostname();
 
-        Health health = new HiddenServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, hiddenService, torHttpClient, _ -> false).health();
+        Health health = new OnionServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, onionService, torHttpClient, _ -> false).health();
 
         assertThat(health.getStatus(), is(Status.DOWN));
         assertThat(health.getDetails().get("published"), is(false));
@@ -117,7 +117,7 @@ class HiddenServiceHealthIndicatorTest {
         writeHostname();
         when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
         AtomicBoolean published = new AtomicBoolean();
-        HiddenServiceHealthIndicator indicator = new HiddenServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, hiddenService,
+        OnionServiceHealthIndicator indicator = new OnionServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, onionService,
                 torHttpClient, _ -> published.get());
 
         indicator.health();

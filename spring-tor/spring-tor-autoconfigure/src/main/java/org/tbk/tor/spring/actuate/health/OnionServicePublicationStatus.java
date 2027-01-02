@@ -1,6 +1,6 @@
 package org.tbk.tor.spring.actuate.health;
 
-import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.OnionServiceDefinition;
 
 /**
  * Tells whether an onion service has been published in the Tor network.
@@ -9,12 +9,12 @@ import org.tbk.tor.hs.HiddenServiceDefinition;
  * 15 minutes: Tor asks each directory responsible for it only once within this time.
  */
 @FunctionalInterface
-public interface HiddenServicePublicationStatus {
+public interface OnionServicePublicationStatus {
 
     /**
      * Assumes that onion services are published, e.g. by an external Tor whose publication cannot be observed.
      */
-    HiddenServicePublicationStatus ASSUME_PUBLISHED = _ -> true;
+    OnionServicePublicationStatus ASSUME_PUBLISHED = _ -> true;
 
-    boolean isPublished(HiddenServiceDefinition hiddenService);
+    boolean isPublished(OnionServiceDefinition onionService);
 }

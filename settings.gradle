@@ -18,7 +18,6 @@ rootProject.name = 'tor-spring-boot-starter'
 
 include 'spring-tor:spring-tor-core'
 include 'spring-tor:spring-tor-embedded'
-include 'spring-tor:spring-tor-hidden-service'
 include 'spring-tor:spring-tor-http-client'
 include 'spring-tor:spring-tor-autoconfigure'
 include 'spring-tor:spring-tor-starter'

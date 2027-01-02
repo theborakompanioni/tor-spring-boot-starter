@@ -11,8 +11,8 @@ import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 import org.tbk.tor.embedded.BootstrapStallPolicy;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.HiddenServiceProperties;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.Mode;
+import org.tbk.tor.spring.config.TorAutoConfigProperties.OnionServiceProperties;
 
 import java.time.Duration;
 import java.util.List;
@@ -192,8 +192,8 @@ class TorAutoConfigPropertiesTest {
     }
 
     @Test
-    void hiddenServicePropertiesValid() {
-        HiddenServiceProperties properties = new HiddenServiceProperties("hs-dir", null, null, 8080);
+    void onionServicePropertiesValid() {
+        OnionServiceProperties properties = new OnionServiceProperties("hs-dir", null, null, 8080);
 
         Errors errors = validate(properties, properties);
 
@@ -203,8 +203,8 @@ class TorAutoConfigPropertiesTest {
     }
 
     @Test
-    void hiddenServicePropertiesInvalid() {
-        HiddenServiceProperties properties = new HiddenServiceProperties(" ", 0, " ", 0);
+    void onionServicePropertiesInvalid() {
+        OnionServiceProperties properties = new OnionServiceProperties(" ", 0, " ", 0);
 
         Errors errors = validate(properties, properties);
 
@@ -215,8 +215,8 @@ class TorAutoConfigPropertiesTest {
     }
 
     @Test
-    void hiddenServicePropertiesRejectWhitespaces() {
-        HiddenServiceProperties properties = new HiddenServiceProperties("hs dir", 80, "local host", 8080);
+    void onionServicePropertiesRejectWhitespaces() {
+        OnionServiceProperties properties = new OnionServiceProperties("hs dir", 80, "local host", 8080);
 
         Errors errors = validate(properties, properties);
 
@@ -227,8 +227,8 @@ class TorAutoConfigPropertiesTest {
     }
 
     @Test
-    void hiddenServicePropertiesRejectHostWithWhitespaces() {
-        HiddenServiceProperties properties = new HiddenServiceProperties("hs-dir", 80, "local host", 8080);
+    void onionServicePropertiesRejectHostWithWhitespaces() {
+        OnionServiceProperties properties = new OnionServiceProperties("hs-dir", 80, "local host", 8080);
 
         Errors errors = validate(properties, properties);
 

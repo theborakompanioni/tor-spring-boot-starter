@@ -8,7 +8,7 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Primary;
-import org.tbk.tor.hs.HiddenServiceDefinition;
+import org.tbk.tor.OnionServiceDefinition;
 
 import java.io.File;
 import java.net.InetAddress;
@@ -20,31 +20,31 @@ import static java.util.Objects.requireNonNull;
 @AutoConfiguration(before = TorAutoConfiguration.class)
 @ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnWebApplication
-public class TorHiddenServiceAutoConfiguration {
+public class TorOnionServiceAutoConfiguration {
 
     private final TorAutoConfigProperties properties;
 
-    public TorHiddenServiceAutoConfiguration(TorAutoConfigProperties properties) {
+    public TorOnionServiceAutoConfiguration(TorAutoConfigProperties properties) {
         this.properties = requireNonNull(properties);
     }
 
     @Primary
-    @Bean("applicationHiddenServiceDefinition")
-    @ConditionalOnMissingBean(name = "applicationHiddenServiceDefinition")
+    @Bean("applicationOnionServiceDefinition")
+    @ConditionalOnMissingBean(name = "applicationOnionServiceDefinition")
     @ConditionalOnBean(ServerProperties.class)
     @Conditional(OnAutoPublishEnabledAndServerPortSpecified.class)
     @SuppressFBWarnings("PATH_TRAVERSAL_IN")
-    public HiddenServiceDefinition applicationHiddenServiceDefinition(ServerProperties serverProperties) {
+    public OnionServiceDefinition applicationOnionServiceDefinition(ServerProperties serverProperties) {
         Integer port = serverProperties.getPort();
         if (port == null) {
-            throw new IllegalStateException("Cannot publish hidden service for application. "
+            throw new IllegalStateException("Cannot publish onion service for application. "
                     + "Please specify 'server.port' or disable auto publishing with 'org.tbk.tor.auto-publish-enabled=false'");
         }
 
-        String hiddenServiceDir = String.format("%s/%s", properties.getWorkingDirectory(), "spring_boot_app");
+        String onionServiceDir = String.format("%s/%s", properties.getWorkingDirectory(), "spring_boot_app");
 
-        return HiddenServiceDefinition.builder()
-                .directory(new File(hiddenServiceDir))
+        return OnionServiceDefinition.builder()
+                .directory(new File(onionServiceDir))
                 .virtualPort(properties.getVirtualPort())
                 .port(port)
                 .host(Optional.ofNullable(serverProperties.getAddress())
@@ -69,12 +69,12 @@ public class TorHiddenServiceAutoConfiguration {
 
         @ConditionalOnProperty(name = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
         static class OnEmbeddedMode {
-            // only an embedded tor can publish the application as hidden service
+            // only an embedded tor can publish the application as onion service
         }
 
-        @ConditionalOnMissingBean(HiddenServiceDefinition.class)
+        @ConditionalOnMissingBean(OnionServiceDefinition.class)
         static class OnMissingBean {
-            // do not publish the application if hidden services are defined by the user
+            // do not publish the application if onion services are defined by the user
         }
     }
 }

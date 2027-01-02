@@ -328,11 +328,11 @@ configure(subprojects.findAll { project ->
 apply from: "${project.rootDir}/deploy.gradle"
 
 // coverage of all tests (unit and integration tests) of all library modules: e.g. the embedded module is mostly
-// covered by integration tests, the hidden service module by tests of other modules.
+// covered by integration tests.
 // `./gradlew jacocoAggregatedCoverageVerification` runs the tests if needed, reports are in spring-tor/build/reports.
 // with `-x test -x integrationTest` it uses the results of tests run before.
 project(':spring-tor') {
-    def libraryModules = ['core', 'embedded', 'hidden-service', 'http', 'http-client', 'autoconfigure']
+    def libraryModules = ['core', 'embedded', 'http', 'http-client', 'autoconfigure']
     // the modules must be configured before their tests and sources are accessed, also with configure on demand
     // (e.g. `./gradlew :spring-tor:jacocoAggregatedCoverageVerification`)
     libraryModules.each { name -> evaluationDependsOn(":spring-tor:spring-tor-${name}") }

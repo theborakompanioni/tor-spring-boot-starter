@@ -6,8 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
-import org.tbk.tor.hs.HiddenServiceDefinition;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -40,8 +40,8 @@ class EmbeddedTorClientTest {
 
     private static final BootstrapStallPolicy DEFAULT_POLICY = BootstrapStallPolicy.restartAfterNoProgress(Duration.ofSeconds(60));
 
-    private static HiddenServiceDefinition hiddenServiceTargeting(String host) {
-        return HiddenServiceDefinition.builder()
+    private static OnionServiceDefinition onionServiceTargeting(String host) {
+        return OnionServiceDefinition.builder()
                 .name("test")
                 .directory(new File("build/tmp/embedded-tor-client-test/test"))
                 .virtualPort(80)
@@ -62,7 +62,7 @@ class EmbeddedTorClientTest {
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "::"})
     void itShouldAcceptTargetsTorCanForwardTo(String host) {
-        assertDoesNotThrow(() -> EmbeddedTorClient.requireLocalTarget(hiddenServiceTargeting(host)));
+        assertDoesNotThrow(() -> EmbeddedTorClient.requireLocalTarget(onionServiceTargeting(host)));
     }
 
     @ParameterizedTest
@@ -73,10 +73,10 @@ class EmbeddedTorClientTest {
             "2001:db8::1" // IPv6 documentation prefix
     })
     void itShouldRejectTargetsTorDoesNotForwardTo(String host) {
-        HiddenServiceDefinition hiddenService = hiddenServiceTargeting(host);
+        OnionServiceDefinition onionService = onionServiceTargeting(host);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> EmbeddedTorClient.requireLocalTarget(hiddenService));
+                () -> EmbeddedTorClient.requireLocalTarget(onionService));
 
         assertThat(e.getMessage(), containsString("forwards onion service traffic to 127.0.0.1"));
     }
@@ -84,10 +84,10 @@ class EmbeddedTorClientTest {
     @Test
     void itShouldRejectUnresolvableTargets() {
         // the ".invalid" top level domain is guaranteed to never resolve (RFC 2606)
-        HiddenServiceDefinition hiddenService = hiddenServiceTargeting("tor-spring-boot-starter.invalid");
+        OnionServiceDefinition onionService = onionServiceTargeting("tor-spring-boot-starter.invalid");
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> EmbeddedTorClient.requireLocalTarget(hiddenService));
+                () -> EmbeddedTorClient.requireLocalTarget(onionService));
 
         assertThat(e.getMessage(), containsString("Cannot resolve host"));
     }
@@ -95,11 +95,11 @@ class EmbeddedTorClientTest {
     @Test
     void itShouldRejectInvalidTargetBeforeStartingTor() {
         File workingDirectory = new File("build/tmp/embedded-tor-client-test");
-        List<HiddenServiceDefinition> hiddenServices = List.of(hiddenServiceTargeting("192.0.2.1"));
+        List<OnionServiceDefinition> onionServices = List.of(onionServiceTargeting("192.0.2.1"));
         Duration timeout = Duration.ofSeconds(1);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> EmbeddedTorClient.start(workingDirectory, hiddenServices, timeout));
+                () -> EmbeddedTorClient.start(workingDirectory, onionServices, timeout));
 
         assertThat(e.getMessage(), containsString("127.0.0.1"));
     }
@@ -124,8 +124,8 @@ class EmbeddedTorClientTest {
         File workingDirectory = new File("build/tmp/embedded-tor-client-test/locked-then-other-services");
         Path lockFile = lockFile(workingDirectory);
         Duration timeout = Duration.ofSeconds(1);
-        List<HiddenServiceDefinition> servicesA = List.of(hiddenServiceTargeting("127.0.0.1"));
-        List<HiddenServiceDefinition> servicesB = List.of();
+        List<OnionServiceDefinition> servicesA = List.of(onionServiceTargeting("127.0.0.1"));
+        List<OnionServiceDefinition> servicesB = List.of();
 
         try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              var _ = channel.lock()) {
