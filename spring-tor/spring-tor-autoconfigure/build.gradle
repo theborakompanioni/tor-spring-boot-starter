@@ -33,6 +33,7 @@ dependencies {
     compileOnly 'io.micrometer:micrometer-core'
 
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
+    compileOnly 'io.projectreactor:reactor-core'
 
     // jackson-annotations are included to prevent compile warning "warning: unknown enum constant Include.NON_EMPTY".
     // this might be a dependency issue in spring-boot-starter-actuator: classes in actuator use Include.NON_EMPTY
@@ -47,7 +48,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-actuator'
     // spring boot only considers an application to be reactive if webflux is present
-    testRuntimeOnly 'org.springframework:spring-webflux'
+    testImplementation 'org.springframework:spring-webflux'
 
     integTestImplementation testFixtures(project(':spring-tor:spring-tor-embedded'))
 

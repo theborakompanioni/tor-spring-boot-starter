@@ -5,118 +5,59 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpMethod;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.tbk.tor.OnionServiceDefinition;
 
 import java.io.IOException;
 
 import static java.util.Objects.requireNonNull;
+import static org.tbk.tor.spring.filter.OnionLocationResolver.HEADER_NAME;
 
-@Slf4j
+/**
+ * Adds the {@code Onion-Location} header in servlet applications.
+ *
+ * <p><strong>Note:</strong> This filter does not extract {@code "Forwarded"} and
+ * {@code "X-Forwarded-*"} headers that specify the client-originated address.
+ * Please, use {@link org.springframework.web.filter.ForwardedHeaderFilter},
+ * or similar from the underlying server, to extract and use such headers,
+ * or to discard them.
+ *
+ * @see OnionLocationHeaderWebFilter
+ */
 public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
-    private static final String HEADER_NAME = "Onion-Location";
 
     public static OnionLocationHeaderFilter noop() {
-        return new OnionLocationHeaderFilter();
+        return new OnionLocationHeaderFilter(new OnionLocationResolver(null));
     }
 
     public static OnionLocationHeaderFilter create(OnionServiceDefinition onionService) {
-        return new OnionLocationHeaderFilter(onionService);
+        return new OnionLocationHeaderFilter(new OnionLocationResolver(requireNonNull(onionService)));
     }
 
-    private final OnionServiceDefinition onionService;
+    private final OnionLocationResolver resolver;
 
-    private final boolean enabled;
-    private boolean allowOnLocalhostWithHttp;
-
-    private OnionLocationHeaderFilter(OnionServiceDefinition onionService) {
-        this.onionService = requireNonNull(onionService);
-        this.enabled = true;
+    private OnionLocationHeaderFilter(OnionLocationResolver resolver) {
+        this.resolver = resolver;
     }
 
-    private OnionLocationHeaderFilter() {
-        this.onionService = null;
-        this.enabled = false;
-    }
-
-    /**
-     * For the header to be valid the following conditions need to be fulfilled:
-     * - The Onion-Location value must be a valid URL with "http:" or "https:" protocol and a .onion hostname.
-     * - The webpage defining the Onion-Location header must be served over HTTPS.
-     * - The webpage defining the Onion-Location header must not be an onion site.
-     *
-     * <p>See <a href="https://gitweb.torproject.org/tor-browser-spec.git/tree/proposals/100-onion-location-header.txt">specification on torproject.org</a>
-     *
-     * <p><strong>Note:</strong> This filter do not extract {@code "Forwarded"} and
-     * {@code "X-Forwarded-*"} headers that specify the client-originated address.
-     * Please, use {@link org.springframework.web.filter.ForwardedHeaderFilter},
-     * or similar from the underlying server, to extract and use such headers,
-     * or to discard them.
-     */
     @Override
+    @SuppressFBWarnings(value = "SERVLET_SERVER_NAME", justification = "reasonable usage")
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        if (!enabled) {
-            if (log.isTraceEnabled()) {
-                log.trace("Skip adding '{}' header - filter is not enabled.", HEADER_NAME);
-            }
-        } else {
-            addOnionHeaderIfPossible(request, response);
+        if (response.getHeaders(HEADER_NAME).isEmpty()) {
+            resolver.resolve(request.getMethod(), request.getServerName(), request.getRequestURI(), request.isSecure())
+                    .ifPresent(url -> response.addHeader(HEADER_NAME, url));
         }
 
         filterChain.doFilter(request, response);
     }
 
-    private void addOnionHeaderIfPossible(HttpServletRequest request, HttpServletResponse response) {
-        boolean onionLocationHeaderSupported = supportsAddingOnionLocationHeader(request, response);
-
-        if (!onionLocationHeaderSupported) {
-            if (log.isTraceEnabled()) {
-                log.trace("Skip adding '{}' header - request is not supported.", HEADER_NAME);
-            }
-            return;
-        }
-
-        String onionUrl = UriComponentsBuilder.fromUriString(onionService.getUrl().orElseThrow())
-                .path(request.getRequestURI())
-                .build()
-                .toUriString();
-
-        response.addHeader(HEADER_NAME, onionUrl);
-    }
-
-    @SuppressFBWarnings(value = "SERVLET_SERVER_NAME", justification = "reasonable usage")
-    private boolean supportsAddingOnionLocationHeader(HttpServletRequest request, HttpServletResponse response) {
-        boolean hasOnionLocationHeader = !response.getHeaders(HEADER_NAME).isEmpty();
-        boolean isOnionAddressKnown = onionService.getOnionAddress().isPresent();
-        boolean isAllowedOnLocalhostWithHttp = this.allowOnLocalhostWithHttp
-                && ("localhost".equals(request.getServerName())
-                || "127.0.0.1".equals(request.getServerName()));
-        boolean isSecureRequest = request.isSecure() || isAllowedOnLocalhostWithHttp;
-        boolean isSupportedMethod = HttpMethod.GET.matches(request.getMethod())
-                || HttpMethod.HEAD.matches(request.getMethod())
-                || HttpMethod.OPTIONS.matches(request.getMethod());
-
-        // assume served by onion site if we cannot determine. let's play it safe.
-        String serverName = request.getServerName();
-        boolean isServedByNonOnionSite = serverName != null && !serverName.endsWith(".onion");
-
-        return !hasOnionLocationHeader
-                && isSupportedMethod
-                && isOnionAddressKnown
-                && isSecureRequest
-                && isServedByNonOnionSite;
-    }
-
     public boolean isAllowOnLocalhostWithHttp() {
-        return allowOnLocalhostWithHttp;
+        return resolver.isAllowOnLocalhostWithHttp();
     }
 
     public void setAllowOnLocalhostWithHttp(boolean allowOnLocalhostWithHttp) {
-        this.allowOnLocalhostWithHttp = allowOnLocalhostWithHttp;
+        resolver.setAllowOnLocalhostWithHttp(allowOnLocalhostWithHttp);
     }
 }

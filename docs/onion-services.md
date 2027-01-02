@@ -127,7 +127,6 @@ If the same application is also on the web, the starter adds the
 [`Onion-Location`](https://community.torproject.org/onion-services/advanced/onion-location/) header to its HTTPS responses,
 and Tor Browser offers visitors to switch to the onion service. This only works
 
-- in servlet applications, not with WebFlux
 - if the application knows that the request was HTTPS: behind a reverse proxy, it needs `server.forward-headers-strategy`
   (see [Security](#security))
 - with a single onion service, or if one of the definitions is `@Primary`
