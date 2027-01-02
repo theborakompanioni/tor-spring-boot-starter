@@ -7,18 +7,19 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.validation.BeanPropertyBindingResult;
-import org.springframework.validation.Errors;
-import org.springframework.validation.Validator;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.Mode;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.OnionServiceProperties;
 
 import java.time.Duration;
-import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
 
 class TorAutoConfigPropertiesTest {
 
@@ -37,46 +38,86 @@ class TorAutoConfigPropertiesTest {
                 .toString();
     }
 
-    private static Errors validate(Validator validator, Object target) {
-        Errors errors = new BeanPropertyBindingResult(target, "target");
-        validator.validate(target, errors);
-        return errors;
-    }
-
     @Test
     void itShouldApplyDefaults() {
         this.contextRunner.run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
-            assertThat(properties.getWorkingDirectory(), is("tor-working-dir"));
-            assertThat(properties.getAutoPublishEnabled(), is(true));
-            assertThat(properties.getVirtualPort(), is(80));
-            assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(120)));
-            assertThat(properties.getOnionLocationHeader().isEnabled(), is(true));
-            assertThat(properties.getOnionLocationHeader().isAllowOnLocalhostHttp(), is(false));
-            assertThat(properties.getHealth().getTimeout(), is(Duration.ofSeconds(30)));
-            assertThat(properties.getHealth().getPath().isPresent(), is(false));
-            assertThat(properties.getMode(), is(Mode.EMBEDDED));
-            assertThat(properties.getExternal().getSocksHost(), is("127.0.0.1"));
-            assertThat(properties.getExternal().getSocksPort(), is(9050));
-            assertThat(properties.getEmbedded().getRestartOnStall(), is(true));
+            assertThat(properties.enabled(), is(true));
+            assertThat(properties.workingDirectory(), is("tor-working-dir"));
+            assertThat(properties.autoPublishEnabled(), is(true));
+            assertThat(properties.virtualPort(), is(80));
+            assertThat(properties.startupTimeout(), is(Duration.ofSeconds(120)));
+            assertThat(properties.onionLocationHeader().enabled(), is(true));
+            assertThat(properties.onionLocationHeader().allowOnLocalhostHttp(), is(false));
+            assertThat(properties.health().timeout(), is(Duration.ofSeconds(30)));
+            assertThat(properties.health().path(), is(nullValue()));
+            assertThat(properties.mode(), is(Mode.EMBEDDED));
+            assertThat(properties.external().socksHost(), is("127.0.0.1"));
+            assertThat(properties.external().socksPort(), is(9050));
+            assertThat(properties.embedded().restartOnStall(), is(true));
             assertThat("the default of the embedded module",
-                    properties.getEmbedded().getStallTimeout(), is(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
+                    properties.embedded().stallTimeout(), is(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
         });
+    }
+
+    @Test
+    void itShouldKeepTheOtherDefaultsOfAGroupIfOnlyOneOfItsPropertiesIsSet() {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.onion-location-header.allow-on-localhost-http=true"
+        ).run(context -> {
+            TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
+            assertThat(properties.onionLocationHeader().allowOnLocalhostHttp(), is(true));
+            assertThat(properties.onionLocationHeader().enabled(), is(true));
+        });
+    }
+
+    @Test
+    void itShouldApplyDefaultsIfEnvironmentVariablesAreEmpty() {
+        // e.g. `ORG_TBK_TOR_VIRTUAL_PORT: ${VIRTUAL_PORT:-}` in a compose file
+        Map<String, Object> emptyVariables = Stream.of(
+                "ORG_TBK_TOR_ENABLED",
+                "ORG_TBK_TOR_MODE",
+                "ORG_TBK_TOR_STARTUP_TIMEOUT",
+                "ORG_TBK_TOR_AUTO_PUBLISH_ENABLED",
+                "ORG_TBK_TOR_VIRTUAL_PORT",
+                "ORG_TBK_TOR_EMBEDDED_RESTART_ON_STALL",
+                "ORG_TBK_TOR_EMBEDDED_STALL_TIMEOUT",
+                "ORG_TBK_TOR_EXTERNAL_SOCKS_PORT",
+                "ORG_TBK_TOR_HEALTH_TIMEOUT",
+                "ORG_TBK_TOR_ONION_LOCATION_HEADER_ENABLED",
+                "ORG_TBK_TOR_ONION_LOCATION_HEADER_ALLOW_ON_LOCALHOST_HTTP"
+        ).collect(toMap(identity(), _ -> ""));
+
+        this.contextRunner.run(defaults -> this.contextRunner
+                .withInitializer(context -> context.getEnvironment().getPropertySources().replace(
+                        // spring boot only tolerates empty values in the property source with this name
+                        SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                        new SystemEnvironmentPropertySource(SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, emptyVariables)))
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    assertThat(context.getBean(TorAutoConfigProperties.class), is(defaults.getBean(TorAutoConfigProperties.class)));
+                }));
+    }
+
+    @Test
+    void itShouldRejectUnknownProperties() {
+        this.contextRunner.withPropertyValues("org.tbk.tor.virtual-prt=443").run(context ->
+                assertThat(causalChainMessages(context.getStartupFailure()), containsString("org.tbk.tor.virtual-prt")));
     }
 
     @Test
     void itShouldBindEmbeddedSettings() {
         this.contextRunner.withPropertyValues(
                 "org.tbk.tor.embedded.restart-on-stall=false",
-                "org.tbk.tor.embedded.stall-timeout=20"
+                "org.tbk.tor.embedded.stall-timeout=45"
         ).run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
-            assertThat(properties.getEmbedded().getRestartOnStall(), is(false));
-            assertThat("a number without unit is seconds", properties.getEmbedded().getStallTimeout(), is(Duration.ofSeconds(20)));
+            assertThat(properties.embedded().restartOnStall(), is(false));
+            assertThat("a number without unit is seconds", properties.embedded().stallTimeout(), is(Duration.ofSeconds(45)));
         });
     }
 
@@ -85,7 +126,7 @@ class TorAutoConfigPropertiesTest {
         // it is judged where it is used (see TorAutoConfigurationTest): not at all with a user-defined policy or tor client
         this.contextRunner.withPropertyValues("org.tbk.tor.embedded.stall-timeout=0s").run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
-            assertThat(context.getBean(TorAutoConfigProperties.class).getEmbedded().getStallTimeout(), is(Duration.ZERO));
+            assertThat(context.getBean(TorAutoConfigProperties.class).embedded().stallTimeout(), is(Duration.ZERO));
         });
     }
 
@@ -99,24 +140,34 @@ class TorAutoConfigPropertiesTest {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
-            assertThat(properties.getMode(), is(Mode.EXTERNAL));
-            assertThat(properties.getExternal().getSocksHost(), is("tor"));
-            assertThat(properties.getExternal().getSocksPort(), is(9150));
+            assertThat(properties.mode(), is(Mode.EXTERNAL));
+            assertThat(properties.external().socksHost(), is("tor"));
+            assertThat(properties.external().socksPort(), is(9150));
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 65536})
+    void itShouldRejectInvalidExternalSettingsInExternalMode(int socksPort) {
+        this.contextRunner.withPropertyValues(
+                "org.tbk.tor.mode=external",
+                "org.tbk.tor.external.socks-host= ",
+                "org.tbk.tor.external.socks-port=" + socksPort
+        ).run(context -> {
+            assertThat(context.getStartupFailure(), is(notNullValue()));
+            String messages = causalChainMessages(context.getStartupFailure());
+            assertThat(messages, containsString("'org.tbk.tor.external.socks-host' must not be empty"));
+            assertThat(messages, containsString("'org.tbk.tor.external.socks-port' must be between 1 and 65535"));
         });
     }
 
     @Test
-    void itShouldRejectInvalidExternalSettingsInExternalMode() {
+    void itShouldRejectSocksHostWithWhitespaces() {
         this.contextRunner.withPropertyValues(
                 "org.tbk.tor.mode=external",
-                "org.tbk.tor.external.socks-host= ",
-                "org.tbk.tor.external.socks-port=0"
-        ).run(context -> {
-            assertThat(context.getStartupFailure(), is(notNullValue()));
-            String messages = causalChainMessages(context.getStartupFailure());
-            assertThat(messages, containsString("'socksHost' must not be empty"));
-            assertThat(messages, containsString("'socksPort' must be greater than zero"));
-        });
+                "org.tbk.tor.external.socks-host=my tor"
+        ).run(context -> assertThat(causalChainMessages(context.getStartupFailure()),
+                containsString("'org.tbk.tor.external.socks-host' must not contain whitespaces")));
     }
 
     @Test
@@ -129,7 +180,7 @@ class TorAutoConfigPropertiesTest {
     @Test
     void itShouldBindValues() {
         this.contextRunner.withPropertyValues(
-                "org.tbk.tor.working-directory=my-tor-dir",
+                "org.tbk.tor.working-directory=my tor dir",
                 "org.tbk.tor.auto-publish-enabled=false",
                 "org.tbk.tor.virtual-port=443",
                 "org.tbk.tor.startup-timeout=5s",
@@ -139,12 +190,12 @@ class TorAutoConfigPropertiesTest {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
-            assertThat(properties.getWorkingDirectory(), is("my-tor-dir"));
-            assertThat(properties.getAutoPublishEnabled(), is(false));
-            assertThat(properties.getVirtualPort(), is(443));
-            assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(5)));
-            assertThat(properties.getHealth().getTimeout(), is(Duration.ofSeconds(7)));
-            assertThat(properties.getHealth().getPath().orElseThrow(), is("/actuator/health"));
+            assertThat(properties.workingDirectory(), is("my tor dir"));
+            assertThat(properties.autoPublishEnabled(), is(false));
+            assertThat(properties.virtualPort(), is(443));
+            assertThat(properties.startupTimeout(), is(Duration.ofSeconds(5)));
+            assertThat(properties.health().timeout(), is(Duration.ofSeconds(7)));
+            assertThat(properties.health().path(), is("/actuator/health"));
         });
     }
 
@@ -157,82 +208,28 @@ class TorAutoConfigPropertiesTest {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
-            assertThat(properties.getStartupTimeout(), is(Duration.ofSeconds(5)));
-            assertThat(properties.getHealth().getTimeout(), is(Duration.ofSeconds(7)));
+            assertThat(properties.startupTimeout(), is(Duration.ofSeconds(5)));
+            assertThat(properties.health().timeout(), is(Duration.ofSeconds(7)));
         });
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {" ", "   "})
+    @ValueSource(strings = {"", " ", "   "})
     void itShouldRejectBlankWorkingDirectory(String workingDirectory) {
         this.contextRunner.withPropertyValues("org.tbk.tor.working-directory=" + workingDirectory).run(context -> {
             assertThat(context.getStartupFailure(), is(notNullValue()));
             assertThat(causalChainMessages(context.getStartupFailure()),
-                    containsString("'workingDirectory' must not be empty"));
-        });
-    }
-
-    @Test
-    void itShouldRejectWorkingDirectoryWithWhitespaces() {
-        this.contextRunner.withPropertyValues("org.tbk.tor.working-directory=my tor dir").run(context -> {
-            assertThat(context.getStartupFailure(), is(notNullValue()));
-            assertThat(causalChainMessages(context.getStartupFailure()),
-                    containsString("'workingDirectory' must not contain whitespaces - unsupported value"));
+                    containsString("'org.tbk.tor.working-directory' must not be empty"));
         });
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, -1})
-    void itShouldRejectNonPositiveVirtualPort(int virtualPort) {
+    @ValueSource(ints = {-1, 0, 65536})
+    void itShouldRejectInvalidVirtualPort(int virtualPort) {
         this.contextRunner.withPropertyValues("org.tbk.tor.virtual-port=" + virtualPort).run(context -> {
             assertThat(context.getStartupFailure(), is(notNullValue()));
             assertThat(causalChainMessages(context.getStartupFailure()),
-                    containsString("'virtualPort' must be greater than zero"));
+                    containsString("'org.tbk.tor.virtual-port' must be between 1 and 65535"));
         });
-    }
-
-    @Test
-    void onionServicePropertiesValid() {
-        OnionServiceProperties properties = new OnionServiceProperties("hs-dir", null, null, 8080);
-
-        Errors errors = validate(properties, properties);
-
-        assertThat(errors.getAllErrors(), is(empty()));
-        assertThat(properties.getVirtualPort(), is(80));
-        assertThat(properties.getHost(), is(notNullValue()));
-    }
-
-    @Test
-    void onionServicePropertiesInvalid() {
-        OnionServiceProperties properties = new OnionServiceProperties(" ", 0, " ", 0);
-
-        Errors errors = validate(properties, properties);
-
-        assertThat(errors.getFieldError("directory").getCode(), is("directory.invalid"));
-        assertThat(errors.getFieldError("host").getCode(), is("host.invalid"));
-        assertThat(errors.getFieldError("port").getCode(), is("port.invalid"));
-        assertThat(errors.getFieldError("virtualPort").getCode(), is("virtualPort.invalid"));
-    }
-
-    @Test
-    void onionServicePropertiesRejectWhitespaces() {
-        OnionServiceProperties properties = new OnionServiceProperties("hs dir", 80, "local host", 8080);
-
-        Errors errors = validate(properties, properties);
-
-        List<String> fields = errors.getFieldErrors().stream().map(it -> it.getField()).toList();
-        assertThat(fields, containsInAnyOrder("directory", "host"));
-        assertThat(errors.getFieldError("directory").getCode(), is("directory.unsupported"));
-        assertThat(errors.getFieldError("host").getCode(), is("host.unsupported"));
-    }
-
-    @Test
-    void onionServicePropertiesRejectHostWithWhitespaces() {
-        OnionServiceProperties properties = new OnionServiceProperties("hs-dir", 80, "local host", 8080);
-
-        Errors errors = validate(properties, properties);
-
-        assertThat(errors.getFieldErrorCount(), is(1));
-        assertThat(errors.getFieldError("host").getCode(), is("host.unsupported"));
     }
 }

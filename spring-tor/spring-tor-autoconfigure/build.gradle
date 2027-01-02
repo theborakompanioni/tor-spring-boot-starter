@@ -4,6 +4,19 @@ plugins {
 
 description = 'spring tor autoconfigure package'
 
+compileJava {
+    // descriptions in the configuration metadata are taken from the sources: they get lost for classes that are
+    // not compiled again
+    options.incremental = false
+    // the annotation processor adds 'additional-spring-configuration-metadata.json' to the configuration metadata
+    inputs.files(processResources).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+test {
+    // a test compares it with the configuration metadata
+    inputs.file(rootProject.file('docs/configuration.md')).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 integrationTest {
     forkEvery = 1 // run every test in own process.. otherwise tor sometimes errors with "binary still in use".
 }

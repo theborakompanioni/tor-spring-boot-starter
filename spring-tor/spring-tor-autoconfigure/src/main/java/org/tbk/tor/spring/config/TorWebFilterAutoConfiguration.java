@@ -12,7 +12,6 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
 import org.tbk.tor.OnionServiceDefinition;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.OnionLocationHeaderProperties;
 import org.tbk.tor.spring.filter.OnionLocationHeaderFilter;
 
 import java.util.Optional;
@@ -40,8 +39,7 @@ public class TorWebFilterAutoConfiguration {
                 .map(OnionLocationHeaderFilter::create)
                 .orElseGet(OnionLocationHeaderFilter::noop);
 
-        OnionLocationHeaderProperties onionLocationHeaderProperties = properties.getOnionLocationHeader();
-        filter.setAllowOnLocalhostWithHttp(onionLocationHeaderProperties.isAllowOnLocalhostHttp());
+        filter.setAllowOnLocalhostWithHttp(properties.onionLocationHeader().allowOnLocalhostHttp());
 
         var bean = new FilterRegistrationBean<OnionLocationHeaderFilter>();
         bean.setFilter(filter);
