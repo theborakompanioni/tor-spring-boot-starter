@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
         TorAutoConfiguration.class,
         TorHttpClientAutoConfiguration.class
 })
-@ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnBooleanProperty(value = "org.tbk.tor.enabled", matchIfMissing = true)
 @ConditionalOnClass({
         HealthContributor.class,
         OnionServiceDefinition.class

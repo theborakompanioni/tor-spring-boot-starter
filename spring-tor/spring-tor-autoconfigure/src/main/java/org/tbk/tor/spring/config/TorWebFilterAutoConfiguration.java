@@ -5,8 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -20,7 +20,7 @@ import static java.util.Objects.requireNonNull;
 
 @Slf4j
 @AutoConfiguration(after = TorOnionServiceAutoConfiguration.class)
-@ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnBooleanProperty(value = "org.tbk.tor.enabled", matchIfMissing = true)
 @ConditionalOnWebApplication
 @ConditionalOnClass(Filter.class)
 public class TorWebFilterAutoConfiguration {
@@ -33,7 +33,7 @@ public class TorWebFilterAutoConfiguration {
 
     @Bean
     @ConditionalOnBean(OnionServiceDefinition.class)
-    @ConditionalOnProperty(value = "org.tbk.tor.onion-location-header.enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnBooleanProperty(value = "org.tbk.tor.onion-location-header.enabled", matchIfMissing = true)
     public FilterRegistrationBean<OnionLocationHeaderFilter> onionLocationHeaderFilter(ObjectProvider<OnionServiceDefinition> onionServiceDefinition) {
         OnionLocationHeaderFilter filter = Optional.ofNullable(onionServiceDefinition.getIfUnique())
                 .map(OnionLocationHeaderFilter::create)

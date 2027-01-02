@@ -79,10 +79,11 @@ class TorAutoConfigurationTest {
         return "org.tbk.tor.working-directory=" + directory.getPath();
     }
 
-    @Test
-    void noBeansCreated() {
+    @ParameterizedTest
+    @ValueSource(strings = {"false", ""})
+    void noBeansCreated(String enabled) {
         this.contextRunner.withUserConfiguration(autoConfigClasses)
-                .withPropertyValues("org.tbk.tor.enabled=false")
+                .withPropertyValues("org.tbk.tor.enabled=" + enabled)
                 .run(context -> {
                     List<String> allBeanNames = ImmutableList.<String>builder()
                             .addAll(beanNames)

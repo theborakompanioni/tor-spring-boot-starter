@@ -4,15 +4,15 @@ import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.http.SimpleTorHttpClientBuilder;
 
 @AutoConfiguration(after = TorAutoConfiguration.class)
-@ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnBooleanProperty(value = "org.tbk.tor.enabled", matchIfMissing = true)
 @ConditionalOnClass(SimpleTorHttpClientBuilder.class)
 public class TorHttpClientAutoConfiguration {
 

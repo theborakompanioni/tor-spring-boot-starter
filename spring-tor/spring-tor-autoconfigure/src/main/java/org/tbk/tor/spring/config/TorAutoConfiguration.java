@@ -3,9 +3,9 @@ package org.tbk.tor.spring.config;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -26,7 +26,7 @@ import static org.tbk.tor.spring.config.TorAutoConfigProperties.requirePositive;
 
 @AutoConfiguration
 @EnableConfigurationProperties(TorAutoConfigProperties.class)
-@ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnBooleanProperty(value = "org.tbk.tor.enabled", matchIfMissing = true)
 public class TorAutoConfiguration {
 
     private final TorAutoConfigProperties properties;

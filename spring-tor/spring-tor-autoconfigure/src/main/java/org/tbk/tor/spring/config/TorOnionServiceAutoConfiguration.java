@@ -18,7 +18,7 @@ import static java.util.Objects.requireNonNull;
 
 @Slf4j
 @AutoConfiguration(before = TorAutoConfiguration.class)
-@ConditionalOnProperty(value = "org.tbk.tor.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnBooleanProperty(value = "org.tbk.tor.enabled", matchIfMissing = true)
 @ConditionalOnWebApplication
 public class TorOnionServiceAutoConfiguration {
 
@@ -59,7 +59,7 @@ public class TorOnionServiceAutoConfiguration {
             super(ConfigurationPhase.REGISTER_BEAN);
         }
 
-        @ConditionalOnProperty(name = "org.tbk.tor.auto-publish-enabled", havingValue = "true", matchIfMissing = true)
+        @ConditionalOnBooleanProperty(value = "org.tbk.tor.auto-publish-enabled", matchIfMissing = true)
         static class OnAutoPublishEnabled {
         }
 
