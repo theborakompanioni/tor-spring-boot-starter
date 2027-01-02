@@ -56,9 +56,8 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.mode(), is(Mode.EMBEDDED));
             assertThat(properties.external().socksHost(), is("127.0.0.1"));
             assertThat(properties.external().socksPort(), is(9050));
-            assertThat(properties.embedded().restartOnStall(), is(true));
             assertThat("the default of the embedded module",
-                    properties.embedded().stallTimeout(), is(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
+                    properties.stallTimeout(), is(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT));
         });
     }
 
@@ -80,10 +79,9 @@ class TorAutoConfigPropertiesTest {
                 "ORG_TBK_TOR_ENABLED",
                 "ORG_TBK_TOR_MODE",
                 "ORG_TBK_TOR_STARTUP_TIMEOUT",
+                "ORG_TBK_TOR_STALL_TIMEOUT",
                 "ORG_TBK_TOR_AUTO_PUBLISH_ENABLED",
                 "ORG_TBK_TOR_VIRTUAL_PORT",
-                "ORG_TBK_TOR_EMBEDDED_RESTART_ON_STALL",
-                "ORG_TBK_TOR_EMBEDDED_STALL_TIMEOUT",
                 "ORG_TBK_TOR_EXTERNAL_SOCKS_PORT",
                 "ORG_TBK_TOR_HEALTH_TIMEOUT",
                 "ORG_TBK_TOR_ONION_LOCATION_HEADER_ENABLED",
@@ -108,25 +106,17 @@ class TorAutoConfigPropertiesTest {
     }
 
     @Test
-    void itShouldBindEmbeddedSettings() {
+    void itShouldBindTimeoutsWithoutJudgingThem() {
+        // they are judged where they are used: e.g. not at all in external mode
         this.contextRunner.withPropertyValues(
-                "org.tbk.tor.embedded.restart-on-stall=false",
-                "org.tbk.tor.embedded.stall-timeout=45"
+                "org.tbk.tor.startup-timeout=0s",
+                "org.tbk.tor.stall-timeout=0s"
         ).run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
-            assertThat(properties.embedded().restartOnStall(), is(false));
-            assertThat("a number without unit is seconds", properties.embedded().stallTimeout(), is(Duration.ofSeconds(45)));
-        });
-    }
-
-    @Test
-    void itShouldBindStallTimeoutWithoutJudgingIt() {
-        // it is judged where it is used (see TorAutoConfigurationTest): not at all with a user-defined policy or tor client
-        this.contextRunner.withPropertyValues("org.tbk.tor.embedded.stall-timeout=0s").run(context -> {
-            assertThat(context.getStartupFailure(), is(nullValue()));
-            assertThat(context.getBean(TorAutoConfigProperties.class).embedded().stallTimeout(), is(Duration.ZERO));
+            assertThat(properties.startupTimeout(), is(Duration.ZERO));
+            assertThat(properties.stallTimeout(), is(Duration.ZERO));
         });
     }
 
@@ -184,6 +174,7 @@ class TorAutoConfigPropertiesTest {
                 "org.tbk.tor.auto-publish-enabled=false",
                 "org.tbk.tor.virtual-port=443",
                 "org.tbk.tor.startup-timeout=5s",
+                "org.tbk.tor.stall-timeout=45s",
                 "org.tbk.tor.health.timeout=7s",
                 "org.tbk.tor.health.path=/actuator/health"
         ).run(context -> {
@@ -194,6 +185,7 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.autoPublishEnabled(), is(false));
             assertThat(properties.virtualPort(), is(443));
             assertThat(properties.startupTimeout(), is(Duration.ofSeconds(5)));
+            assertThat(properties.stallTimeout(), is(Duration.ofSeconds(45)));
             assertThat(properties.health().timeout(), is(Duration.ofSeconds(7)));
             assertThat(properties.health().path(), is("/actuator/health"));
         });
@@ -203,12 +195,14 @@ class TorAutoConfigPropertiesTest {
     void itShouldBindDurationsWithoutUnitAsSeconds() {
         this.contextRunner.withPropertyValues(
                 "org.tbk.tor.startup-timeout=5",
+                "org.tbk.tor.stall-timeout=45",
                 "org.tbk.tor.health.timeout=7"
         ).run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
             assertThat(properties.startupTimeout(), is(Duration.ofSeconds(5)));
+            assertThat(properties.stallTimeout(), is(Duration.ofSeconds(45)));
             assertThat(properties.health().timeout(), is(Duration.ofSeconds(7)));
         });
     }

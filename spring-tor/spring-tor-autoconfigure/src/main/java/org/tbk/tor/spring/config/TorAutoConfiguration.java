@@ -16,14 +16,13 @@ import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.embedded.EmbeddedTorClient;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.EmbeddedProperties;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.ExternalProperties;
 
 import java.io.File;
 import java.net.InetSocketAddress;
-import java.time.Duration;
 
 import static java.util.Objects.requireNonNull;
+import static org.tbk.tor.spring.config.TorAutoConfigProperties.requirePositive;
 
 @AutoConfiguration
 @EnableConfigurationProperties(TorAutoConfigProperties.class)
@@ -56,16 +55,7 @@ public class TorAutoConfiguration {
         @Bean(name = "torBootstrapStallPolicy")
         @ConditionalOnMissingBean(BootstrapStallPolicy.class)
         BootstrapStallPolicy torBootstrapStallPolicy(TorAutoConfigProperties properties) {
-            EmbeddedProperties embedded = properties.embedded();
-            if (!embedded.restartOnStall()) {
-                return BootstrapStallPolicy.neverRestart();
-            }
-            Duration stallTimeout = embedded.stallTimeout();
-            if (stallTimeout.isZero() || stallTimeout.isNegative()) {
-                throw new IllegalArgumentException(
-                        "'org.tbk.tor.embedded.stall-timeout' must be greater than zero: " + stallTimeout);
-            }
-            return BootstrapStallPolicy.restartAfterNoProgress(stallTimeout);
+            return BootstrapStallPolicy.restartAfterNoProgress(requirePositive("stall-timeout", properties.stallTimeout()));
         }
 
         // with spring.main.lazy-initialization, nothing may ask for the client: the application would not be published
@@ -79,7 +69,7 @@ public class TorAutoConfiguration {
             return EmbeddedTorClient.start(
                     new File(properties.workingDirectory()),
                     onionServices.orderedStream().toList(),
-                    properties.startupTimeout(),
+                    requirePositive("startup-timeout", properties.startupTimeout()),
                     stallPolicy
             );
         }

@@ -21,10 +21,11 @@ import java.time.temporal.ChronoUnit;
  * @param mode                Whether Tor runs as a child process of the application (embedded) or is managed outside of it (external).
  * @param workingDirectory    Directory of the embedded Tor, which contains the keys of the onion services.
  * @param startupTimeout      How long the embedded Tor may take to become ready before the application fails to start.
- *                            If no unit is given, seconds are used.
+ *                            Must be greater than zero. If no unit is given, seconds are used.
+ * @param stallTimeout        How long the start of the embedded Tor may make no progress before Tor is restarted.
+ *                            Must be greater than zero. If no unit is given, seconds are used.
  * @param autoPublishEnabled  Whether to publish the web server of the application as onion service.
  * @param virtualPort         Port at which the onion service of the application is reachable.
- * @param embedded            Settings of the Tor that runs as a child process of the application.
  * @param external            Connection to a Tor instance that is managed outside the application.
  * @param health              Health check of the onion services.
  * @param onionLocationHeader Response header that tells visitors about the onion service.
@@ -39,9 +40,10 @@ public record TorAutoConfigProperties(
         @DefaultValue("tor-working-dir") String workingDirectory,
         // a first start downloads the network directory, which can take longer than a minute on slow or busy hosts
         @DefaultValue("120s") @DurationUnit(ChronoUnit.SECONDS) Duration startupTimeout,
+        // the same as the default of the embedded module, which is optional: do not reference its classes here
+        @DefaultValue("20s") @DurationUnit(ChronoUnit.SECONDS) Duration stallTimeout,
         @DefaultValue("true") Boolean autoPublishEnabled,
         @DefaultValue("80") Integer virtualPort,
-        @DefaultValue EmbeddedProperties embedded,
         @DefaultValue ExternalProperties external,
         @DefaultValue HealthCheckProperties health,
         @DefaultValue OnionLocationHeaderProperties onionLocationHeader
@@ -60,21 +62,6 @@ public record TorAutoConfigProperties(
          * Tor is managed outside the application (e.g. a system service or a sidecar container).
          */
         EXTERNAL
-    }
-
-    /**
-     * Settings of the Tor that runs as a child process of the application.
-     * Only used in mode {@link Mode#EMBEDDED}.
-     *
-     * @param restartOnStall Whether to restart Tor if its bootstrap makes no progress.
-     * @param stallTimeout   How long Tor's bootstrap may make no progress before Tor is restarted. Must be greater than zero.
-     *                       If no unit is given, seconds are used.
-     */
-    public record EmbeddedProperties(
-            @DefaultValue("true") Boolean restartOnStall,
-            // the same as the default of the embedded module, which is optional: do not reference its classes here
-            @DefaultValue("20s") @DurationUnit(ChronoUnit.SECONDS) Duration stallTimeout
-    ) {
     }
 
     /**
@@ -133,6 +120,18 @@ public record TorAutoConfigProperties(
             rejectIfNotAPort(errors, "socksPort", properties.external().socksPort());
             errors.popNestedPath();
         }
+    }
+
+    /**
+     * Checks a timeout where it is used: an invalid one does not matter if e.g. the user replaces the bean that needs it.
+     *
+     * @param property name of the property without prefix, e.g. {@code startup-timeout}
+     */
+    static Duration requirePositive(String property, Duration timeout) {
+        if (!timeout.isPositive()) {
+            throw new IllegalArgumentException("'" + PREFIX + "." + property + "' must be greater than zero: " + timeout);
+        }
+        return timeout;
     }
 
     private static void rejectIfBlank(Errors errors, String field, String value) {
