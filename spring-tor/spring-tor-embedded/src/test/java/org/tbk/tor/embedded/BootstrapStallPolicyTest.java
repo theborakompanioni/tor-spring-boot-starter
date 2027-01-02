@@ -20,8 +20,8 @@ class BootstrapStallPolicyTest {
     }
 
     @Test
-    void itShouldDefaultToAStallTimeoutOfAMinute() {
-        assertThat(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT, is(Duration.ofSeconds(60)));
+    void itShouldDefaultToAStallTimeoutOf20Seconds() {
+        assertThat(BootstrapStallPolicy.DEFAULT_STALL_TIMEOUT, is(Duration.ofSeconds(20)));
     }
 
     @ParameterizedTest

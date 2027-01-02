@@ -22,7 +22,7 @@ public interface BootstrapStallPolicy {
     /**
      * How long Tor's bootstrap may make no progress before Tor is restarted by default.
      */
-    Duration DEFAULT_STALL_TIMEOUT = Duration.ofSeconds(60);
+    Duration DEFAULT_STALL_TIMEOUT = Duration.ofSeconds(20);
 
     /**
      * What to do with a starting Tor that is not ready yet.
