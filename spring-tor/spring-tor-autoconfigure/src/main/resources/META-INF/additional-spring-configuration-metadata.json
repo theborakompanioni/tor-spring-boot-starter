@@ -1,0 +1,22 @@
+{
+  "properties": [
+    {
+      "name": "management.health.tor.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to enable the health check of Tor.",
+      "defaultValue": true
+    },
+    {
+      "name": "management.health.onion-service.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to enable the health check of the onion services.",
+      "defaultValue": true
+    },
+    {
+      "name": "management.info.tor.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to enable information about Tor and the onion services.",
+      "defaultValue": true
+    }
+  ]
+}

@@ -1,13 +1,14 @@
 package org.tbk.tor.spring.config;
 
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.impl.client.BasicResponseHandler;
-import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.impl.classic.BasicHttpClientResponseHandler;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.RetryingTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
@@ -40,7 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "server.port=13337",
-        "management.endpoints.web.exposure.include=info",
+        "management.endpoints.web.exposure.include=health,info",
+        "management.endpoint.health.show-details=always",
         "org.tbk.tor.mode=external"
 })
 @AutoConfigureMockMvc
@@ -65,7 +67,9 @@ class ExternalTorIntegrationTest {
         registry.add("org.tbk.tor.external.socks-port", () -> TOR.getMappedPort(SOCKS_PORT));
     }
 
-    @SpringBootApplication
+    // no component scan: it would find nested configurations of the auto-configurations in this package
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
     public static class ExternalTorTestApplication {
     }
 
@@ -96,14 +100,14 @@ class ExternalTorIntegrationTest {
     // the real tor network sometimes drops a connection, e.g. at an exit relay: retry on network errors
     @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void itShouldRouteTrafficThroughExternalTor() throws IOException {
-        String body = torHttpClient.execute(new HttpGet("https://check.torproject.org/api/ip"), new BasicResponseHandler());
+        String body = torHttpClient.execute(new HttpGet("https://check.torproject.org/api/ip"), new BasicHttpClientResponseHandler());
 
         assertThat(body, containsString("\"IsTor\":true"));
     }
 
     @RetryingTest(maxAttempts = 3, onExceptions = IOException.class)
     void itShouldReachOnionServicesThroughExternalTor() throws IOException {
-        String body = torHttpClient.execute(new HttpGet(ONION_URL), new BasicResponseHandler());
+        String body = torHttpClient.execute(new HttpGet(ONION_URL), new BasicHttpClientResponseHandler());
 
         assertThat(body, containsString("onion.torproject.org"));
     }
@@ -112,7 +116,16 @@ class ExternalTorIntegrationTest {
     void itShouldAddExternalTorInformationToInfoEndpoint() throws Exception {
         mockMvc.perform(get("/actuator/info"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("tor.proxy_available").value(true))
-                .andExpect(jsonPath("tor.proxy_port").value(TOR.getMappedPort(SOCKS_PORT)));
+                .andExpect(jsonPath("tor.mode").value("external"))
+                .andExpect(jsonPath("tor.socksAddress").value(TOR.getHost() + ":" + TOR.getMappedPort(SOCKS_PORT)))
+                .andExpect(jsonPath("tor.onionServices").isEmpty());
+    }
+
+    @Test
+    void itShouldTellThatExternalTorIsAvailable() throws Exception {
+        mockMvc.perform(get("/actuator/health/tor"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("status").value("UP"))
+                .andExpect(jsonPath("details.mode").value("external"));
     }
 }
