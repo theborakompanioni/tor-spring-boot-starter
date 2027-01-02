@@ -100,3 +100,61 @@ jobs:
         run: |
           rm -f ~/.gradle/caches/modules-2/modules-2.lock
           rm -f ~/.gradle/caches/modules-2/gc.properties
+
+  downstream:
+    name: "Downstream Applications"
+    needs: validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version-file: '.sdkmanrc'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # dependencies of this job are not verified and partly have dynamic versions: keep them out of the cache,
+          # which the other jobs and the deployment restore
+          cache-read-only: true
+
+      - name: Stage Artifacts
+        id: stage
+        # the same as `just test-downstream`
+        run: ./gradlew --no-parallel --no-configuration-cache -Prelease.version=0.0.0-SNAPSHOT publishNebulaPublicationToStagingDeployRepository
+
+      # covers spring boot 4.2: add a step for 4.2.+ when the version catalog moves on
+      - name: Test (default Spring Boot version)
+        run: ./gradlew -p downstream-tests test
+
+      # the latest patch versions of all other supported minor versions. not on tags: a new version of spring boot
+      # must not block a release
+      - name: Test (Spring Boot 4.1)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' && github.ref_type != 'tag' }}
+        run: ./gradlew -p downstream-tests test -PspringBootVersion=4.1.+
+
+      - name: Test (Spring Boot 4.0)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' && github.ref_type != 'tag' }}
+        run: ./gradlew -p downstream-tests test -PspringBootVersion=4.0.+
+
+      - name: Test with Tor Network
+        run: ./gradlew -p downstream-tests torTest
+        timeout-minutes: 30
+
+      - name: Upload Reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: reports-downstream
+          path: |
+            downstream-tests/**/build/reports/
+            downstream-tests/**/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
