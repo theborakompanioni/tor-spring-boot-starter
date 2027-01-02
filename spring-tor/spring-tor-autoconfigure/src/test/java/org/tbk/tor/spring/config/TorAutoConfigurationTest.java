@@ -3,19 +3,14 @@ package org.tbk.tor.spring.config;
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import org.apache.http.client.methods.HttpUriRequest;
-import org.apache.http.impl.client.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.health.contributor.Health;
-import org.springframework.boot.health.contributor.HealthIndicator;
-import org.springframework.boot.health.contributor.Status;
+import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
-import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.ApplicationContext;
 import org.tbk.tor.ExternalTorClient;
@@ -26,12 +21,12 @@ import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
 import org.tbk.tor.embedded.BootstrapStatus;
 import org.tbk.tor.embedded.EmbeddedTorClient;
 import org.tbk.tor.embedded.TorCacheSeed;
-import org.tbk.tor.spring.actuate.health.OnionServicePublicationStatus;
+import org.tbk.tor.spring.actuate.OnionServicePublicationStatus;
+import org.tbk.tor.spring.config.TorOnionServiceAutoConfigurationTest.ServletWebServerContext;
 
 import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.SocketTimeoutException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -44,8 +39,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
 
 class TorAutoConfigurationTest {
 
@@ -61,19 +54,21 @@ class TorAutoConfigurationTest {
     private static final List<String> beanNames = ImmutableList.<String>builder()
             .add("torClient")
             .add("torHttpClient")
+            .add("torHttpClientProvider")
+            .add("torHealthContributor")
             .add("torInfoContributor")
             .build();
 
     // these beans will be created when "autoPublishEnabled" is true and the app is a web application
     private static final List<String> autoPublishEnabledAndWebAppBeanNames = ImmutableList.<String>builder()
             .add("applicationOnionServiceDefinition")
-            .add("onionServiceInfoContributor")
+            .add("onionServiceHealthContributor")
             .add("onionLocationHeaderFilter")
             .build();
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner();
 
-    private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner();
+    private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner(ServletWebServerContext::new);
 
     // kmp-tor fixes the configuration of a working directory when tor is started the first time in a JVM,
     // hence tests that start tor with different onion services must use separate working directories.
@@ -81,13 +76,6 @@ class TorAutoConfigurationTest {
     private static String workingDirectory(String name) {
         File directory = TorCacheSeed.seed(new File("build/tmp/tor-autoconfiguration-test/" + name));
         return "org.tbk.tor.working-directory=" + directory.getPath();
-    }
-
-    private static ServerProperties serverProperties() {
-        // fake a running webserver for the onion service to bind to
-        ServerProperties serverProperties = new ServerProperties();
-        serverProperties.setPort(13337);
-        return serverProperties;
     }
 
     @Test
@@ -136,7 +124,6 @@ class TorAutoConfigurationTest {
     void torBeansCreatedInWebContext() {
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues(workingDirectory("web"), "server.port=13337")
-                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
                 .run(context -> {
                     autoPublishEnabledAndWebAppBeanNames.forEach(name -> {
                         boolean beanWithNameIsAvailable = context.containsBean(name);
@@ -152,7 +139,6 @@ class TorAutoConfigurationTest {
                     // the embedded tor tells the health indicator when it has published the onion service
                     assertThat(context.getBean(OnionServicePublicationStatus.class).isPublished(onionService),
                             is(context.getBean(EmbeddedTorClient.class).isPublished(onionService)));
-                    assertThat(context.containsBean("onionServiceHealthContributor"), is(true));
                 });
     }
 
@@ -160,7 +146,6 @@ class TorAutoConfigurationTest {
     void torBeansCreatedInWebContextWithAutoPublishDisabled() {
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues(workingDirectory("web-auto-publish-disabled"), "org.tbk.tor.auto-publish-enabled=false", "server.port=13337")
-                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
                 .run(context -> {
                     autoPublishEnabledAndWebAppBeanNames.forEach(name -> {
                         boolean beanWithNameIsAvailable = context.containsBean(name);
@@ -202,7 +187,6 @@ class TorAutoConfigurationTest {
     void applicationIsNotPublishedInExternalMode() {
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues("org.tbk.tor.mode=external", "server.port=13337")
-                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
 
@@ -218,6 +202,20 @@ class TorAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
                     assertThat(context.getBean(TorClient.class), is(instanceOf(ExternalTorClient.class)));
+                });
+    }
+
+    @Test
+    void itShouldStartTorDespiteLazyInitialization(@TempDir Path directory) throws IOException {
+        // spring.main.lazy-initialization=true. tor cannot use a file as working directory: the attempt to start it fails at once
+        Path notADirectory = Files.createFile(directory.resolve("not-a-directory"));
+
+        this.contextRunner.withUserConfiguration(TorAutoConfiguration.class)
+                .withInitializer(context -> context.addBeanFactoryPostProcessor(new LazyInitializationBeanFactoryPostProcessor()))
+                .withPropertyValues("org.tbk.tor.working-directory=" + notADirectory)
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(notNullValue()));
+                    assertThat(Throwables.getRootCause(context.getStartupFailure()).toString(), containsString(notADirectory.toString()));
                 });
     }
 
@@ -249,88 +247,12 @@ class TorAutoConfigurationTest {
 
         this.webContextRunner.withUserConfiguration(autoConfigClasses)
                 .withPropertyValues("org.tbk.tor.mode=external", "server.port=13337")
-                .withBean(ServerProperties.class, TorAutoConfigurationTest::serverProperties)
                 .withBean("sidecarOnionService", OnionServiceDefinition.class, () -> onionService)
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
                     assertThat(context.containsBean("applicationOnionServiceDefinition"), is(false));
                     assertThat(context.containsBean("onionLocationHeaderFilter"), is(true));
-                    assertThat(context.containsBean("onionServiceInfoContributor"), is(true));
                     assertThat(context.getBean(OnionServiceDefinition.class).getOnionAddress().orElseThrow(), is("external.onion"));
-                    // the publication by an external tor cannot be observed: its onion services are checked right away
-                    assertThat(context.getBeansOfType(OnionServicePublicationStatus.class).values(), is(empty()));
-                    assertThat(context.containsBean("onionServiceHealthContributor"), is(true));
-                });
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void onionServiceHealthRequestsOnlyPublishedOnionServices(boolean published, @TempDir Path onionServiceDirectory) throws IOException {
-        Files.writeString(onionServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
-        OnionServiceDefinition onionService = OnionServiceDefinition.builder()
-                .directory(onionServiceDirectory.toFile())
-                .virtualPort(80)
-                .host("127.0.0.1")
-                .port(13337)
-                .build();
-        CloseableHttpClient torHttpClient = mock(CloseableHttpClient.class);
-        when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
-
-        this.contextRunner.withUserConfiguration(autoConfigClasses)
-                .withPropertyValues("org.tbk.tor.mode=external")
-                .withBean("sidecarOnionService", OnionServiceDefinition.class, () -> onionService)
-                .withBean("torHttpClient", CloseableHttpClient.class, () -> torHttpClient)
-                // e.g. user-defined: the health indicator uses it
-                .withBean(OnionServicePublicationStatus.class, () -> _ -> published)
-                .run(context -> {
-                    assertThat(context.getStartupFailure(), is(nullValue()));
-                    Health health = context.getBean("onionServiceHealthContributor", HealthIndicator.class).health();
-
-                    assertThat(health.getStatus(), is(Status.DOWN));
-                    if (published) {
-                        verify(torHttpClient).execute(any(HttpUriRequest.class));
-                    } else {
-                        assertThat(health.getDetails().get("published"), is(false));
-                        verifyNoInteractions(torHttpClient);
-                    }
-                });
-    }
-
-    @Test
-    void onionServiceHealthWorksWithoutEmbeddedModule(@TempDir Path onionServiceDirectory) throws IOException {
-        Files.writeString(onionServiceDirectory.resolve("hostname"), "external.onion\n", StandardCharsets.UTF_8);
-        OnionServiceDefinition onionService = OnionServiceDefinition.builder()
-                .directory(onionServiceDirectory.toFile())
-                .virtualPort(80)
-                .host("127.0.0.1")
-                .port(13337)
-                .build();
-
-        this.contextRunner.withUserConfiguration(autoConfigClasses)
-                .withClassLoader(new FilteredClassLoader("org.tbk.tor.embedded"))
-                .withPropertyValues("org.tbk.tor.mode=external")
-                .withBean("sidecarOnionService", OnionServiceDefinition.class, () -> onionService)
-                .run(context -> {
-                    assertThat(context.getStartupFailure(), is(nullValue()));
-                    assertThat(context.containsBean("onionServiceHealthContributor"), is(true));
-                    assertThat(context.getBeansOfType(OnionServicePublicationStatus.class).values(), is(empty()));
-                });
-    }
-
-    @Test
-    void startupFailsIfApplicationShouldBePublishedButServerPortIsUnknown() {
-        // "server.port" is present, but has no value, e.g. an empty environment variable SERVER_PORT
-        this.webContextRunner.withUserConfiguration(autoConfigClasses)
-                .withPropertyValues(workingDirectory("unknown-server-port"), "server.port=")
-                .withBean(ServerProperties.class, ServerProperties::new)
-                .run(context -> {
-                    assertThat(context.getStartupFailure(), is(notNullValue()));
-                    String messages = Throwables.getCausalChain(context.getStartupFailure()).stream()
-                            .map(Throwable::getMessage)
-                            .toList()
-                            .toString();
-                    assertThat(messages, containsString("Cannot publish onion service for application"));
-                    assertThat(messages, containsString("org.tbk.tor.auto-publish-enabled=false"));
                 });
     }
 
@@ -376,20 +298,20 @@ class TorAutoConfigurationTest {
     }
 
     @Test
-    void itShouldRestartStalledTorAfterAMinuteByDefault() {
+    void itShouldRestartStalledTorAfter20SecondsByDefault() {
         withoutStartingTor().run(context -> {
             BootstrapStallPolicy policy = defaultStallPolicy(context);
-            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(59))), is(Action.WAIT));
-            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(60))), is(Action.RESTART));
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(19))), is(Action.WAIT));
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(20))), is(Action.RESTART));
         });
     }
 
     @Test
     void itShouldRestartStalledTorAfterTheConfiguredTimeout() {
-        withoutStartingTor().withPropertyValues("org.tbk.tor.embedded.stall-timeout=20s").run(context -> {
+        withoutStartingTor().withPropertyValues("org.tbk.tor.embedded.stall-timeout=45s").run(context -> {
             BootstrapStallPolicy policy = defaultStallPolicy(context);
-            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(19))), is(Action.WAIT));
-            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(20))), is(Action.RESTART));
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(44))), is(Action.WAIT));
+            assertThat(policy.decide(noProgressFor(Duration.ofSeconds(45))), is(Action.RESTART));
         });
     }
 
@@ -472,8 +394,9 @@ class TorAutoConfigurationTest {
         // where the embedded module may be absent: only the nested EmbeddedTorClientConfiguration may refer to it
         File classes = new File(TorAutoConfigProperties.class.getResource("TorAutoConfigProperties.class").toURI()).getParentFile();
         File[] classFiles = classes.listFiles((_, name) -> name.equals("TorAutoConfiguration.class")
+                || name.equals("TorStartFailureAnalyzer.class")
                 || (name.startsWith("TorAutoConfigProperties") && name.endsWith(".class")));
-        assertThat("properties and their nested classes are found", classFiles, is(arrayWithSize(greaterThan(5))));
+        assertThat("properties and their nested classes are found", classFiles, is(arrayWithSize(greaterThan(7))));
 
         for (File classFile : classFiles) {
             String constants = Files.readString(classFile.toPath(), StandardCharsets.ISO_8859_1);

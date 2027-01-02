@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.tbk.tor.ExternalTorClient;
@@ -43,7 +44,7 @@ public class TorAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(EmbeddedTorClient.class)
-    @ConditionalOnProperty(value = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
+    @Conditional(OnModeCondition.Embedded.class)
     static class EmbeddedTorClientConfiguration {
 
         /**
@@ -55,11 +56,11 @@ public class TorAutoConfiguration {
         @Bean(name = "torBootstrapStallPolicy")
         @ConditionalOnMissingBean(BootstrapStallPolicy.class)
         BootstrapStallPolicy torBootstrapStallPolicy(TorAutoConfigProperties properties) {
-            EmbeddedProperties embedded = properties.getEmbedded();
-            if (!embedded.getRestartOnStall()) {
+            EmbeddedProperties embedded = properties.embedded();
+            if (!embedded.restartOnStall()) {
                 return BootstrapStallPolicy.neverRestart();
             }
-            Duration stallTimeout = embedded.getStallTimeout();
+            Duration stallTimeout = embedded.stallTimeout();
             if (stallTimeout.isZero() || stallTimeout.isNegative()) {
                 throw new IllegalArgumentException(
                         "'org.tbk.tor.embedded.stall-timeout' must be greater than zero: " + stallTimeout);
@@ -67,6 +68,8 @@ public class TorAutoConfiguration {
             return BootstrapStallPolicy.restartAfterNoProgress(stallTimeout);
         }
 
+        // with spring.main.lazy-initialization, nothing may ask for the client: the application would not be published
+        @Lazy(false)
         @Bean(name = "torClient", destroyMethod = "close")
         @ConditionalOnMissingBean(TorClient.class)
         @SuppressFBWarnings("PATH_TRAVERSAL_IN")
@@ -74,9 +77,9 @@ public class TorAutoConfiguration {
                                             ObjectProvider<OnionServiceDefinition> onionServices,
                                             BootstrapStallPolicy stallPolicy) {
             return EmbeddedTorClient.start(
-                    new File(properties.getWorkingDirectory()),
+                    new File(properties.workingDirectory()),
                     onionServices.orderedStream().toList(),
-                    properties.getStartupTimeout(),
+                    properties.startupTimeout(),
                     stallPolicy
             );
         }
@@ -87,9 +90,9 @@ public class TorAutoConfiguration {
      */
     @Bean(name = "torClient")
     @ConditionalOnMissingBean(TorClient.class)
-    @ConditionalOnProperty(value = "org.tbk.tor.mode", havingValue = "external")
+    @Conditional(OnModeCondition.External.class)
     public TorClient externalTorClient() {
-        ExternalProperties external = properties.getExternal();
-        return new ExternalTorClient(new InetSocketAddress(external.getSocksHost(), external.getSocksPort()));
+        ExternalProperties external = properties.external();
+        return new ExternalTorClient(new InetSocketAddress(external.socksHost(), external.socksPort()));
     }
 }
