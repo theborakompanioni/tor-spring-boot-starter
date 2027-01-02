@@ -12,8 +12,14 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.LockSupport;
+
+import static java.util.Objects.requireNonNullElse;
 
 /**
  * A SOCKS5 proxy for tests that records the requests and, instead of connecting to the target,
@@ -35,6 +41,7 @@ public final class FakeSocks5Server implements Closeable {
 
     private final ServerSocket serverSocket;
     private final List<ConnectRequest> requests = new CopyOnWriteArrayList<>();
+    private final Queue<String> nextResponseHeads = new ConcurrentLinkedQueue<>();
     private final Thread acceptThread;
 
     private volatile int selectedMethod = 2;
@@ -42,6 +49,7 @@ public final class FakeSocks5Server implements Closeable {
     private volatile int connectReply;
     private volatile int connectReplyVersion = 5;
     private volatile int boundAddressType = 1;
+    private volatile Duration replyDelay = Duration.ZERO;
 
     @SuppressFBWarnings(value = "UNENCRYPTED_SERVER_SOCKET", justification = "SOCKS is a plain text protocol")
     public FakeSocks5Server() throws IOException {
@@ -98,10 +106,33 @@ public final class FakeSocks5Server implements Closeable {
         return this;
     }
 
+    /**
+     * Lets the server wait before each byte of the SOCKS handshake it sends (2 for the method, 2 for the authentication
+     * and, with an IPv4 address, 10 for the connect request).
+     */
+    public FakeSocks5Server withReplyDelay(Duration delayPerByte) {
+        this.replyDelay = delayPerByte;
+        return this;
+    }
+
+    /**
+     * Answers the next HTTP request with the given status and headers instead of "200 OK",
+     * e.g. {@code "302 Found", "Location: http://example.org/"}.
+     */
+    public FakeSocks5Server withNextResponse(String... statusAndHeaders) {
+        this.nextResponseHeads.add(String.join("\r\n", statusAndHeaders));
+        return this;
+    }
+
     @Override
     public void close() throws IOException {
         serverSocket.close();
         acceptThread.interrupt();
+        try {
+            acceptThread.join(); // the port accepts connections until the thread has noticed
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void acceptLoop() {
@@ -117,12 +148,13 @@ public final class FakeSocks5Server implements Closeable {
 
     private void handle(Socket socket) {
         try (socket) {
+            socket.setTcpNoDelay(true); // the reply delay is the only one
             DataInputStream in = new DataInputStream(socket.getInputStream());
             OutputStream output = socket.getOutputStream();
 
             in.readUnsignedByte(); // version
             in.readFully(new byte[in.readUnsignedByte()]); // offered methods
-            output.write(new byte[]{5, (byte) selectedMethod});
+            reply(output, new byte[]{5, (byte) selectedMethod});
             if (selectedMethod == 0xff) {
                 return;
             }
@@ -133,7 +165,7 @@ public final class FakeSocks5Server implements Closeable {
                 in.readUnsignedByte(); // version of the subnegotiation
                 username = readString(in, in.readUnsignedByte());
                 password = readString(in, in.readUnsignedByte());
-                output.write(new byte[]{1, (byte) authStatus});
+                reply(output, new byte[]{1, (byte) authStatus});
                 if (authStatus != 0) {
                     return;
                 }
@@ -151,7 +183,7 @@ public final class FakeSocks5Server implements Closeable {
             int port = in.readUnsignedShort();
             requests.add(new ConnectRequest(username, password, addressType, host, port));
 
-            output.write(connectReplyBytes());
+            reply(output, connectReplyBytes());
             if (connectReply != 0) {
                 return;
             }
@@ -159,6 +191,17 @@ public final class FakeSocks5Server implements Closeable {
             serveHttp(in, output, username == null ? "anonymous" : username);
         } catch (IOException _) {
             // client went away
+        }
+    }
+
+    private void reply(OutputStream output, byte[] bytes) throws IOException {
+        if (replyDelay.isZero()) {
+            output.write(bytes);
+            return;
+        }
+        for (byte b : bytes) {
+            LockSupport.parkNanos(replyDelay.toNanos());
+            output.write(b);
         }
     }
 
@@ -178,7 +221,7 @@ public final class FakeSocks5Server implements Closeable {
         return reply.toByteArray();
     }
 
-    private static void serveHttp(DataInputStream in, OutputStream output, String body) throws IOException {
+    private void serveHttp(DataInputStream in, OutputStream output, String body) throws IOException {
         // read the request head
         int matched = 0;
         byte[] end = {'\r', '\n', '\r', '\n'};
@@ -191,7 +234,8 @@ public final class FakeSocks5Server implements Closeable {
         }
 
         byte[] content = body.getBytes(StandardCharsets.UTF_8);
-        String head = "HTTP/1.1 200 OK\r\n"
+        String statusAndHeaders = requireNonNullElse(nextResponseHeads.poll(), "200 OK");
+        String head = "HTTP/1.1 " + statusAndHeaders + "\r\n"
                 + "Content-Type: text/plain; charset=utf-8\r\n"
                 + "Content-Length: " + content.length + "\r\n"
                 + "Connection: close\r\n\r\n";

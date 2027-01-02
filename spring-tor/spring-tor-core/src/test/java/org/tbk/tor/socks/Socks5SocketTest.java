@@ -17,9 +17,11 @@ import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.SocketAddress;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnixDomainSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -272,6 +274,36 @@ class Socks5SocketTest {
                     () -> socket.connect(InetSocketAddress.createUnresolved("example.org", 80), TIMEOUT_MILLIS));
 
             assertThat(e.getMessage(), containsString("Not a SOCKS5 proxy"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {
+            200, // passes while the proxy answers to the connect request
+            30 // passes while the proxy selects the authentication method
+    })
+    void itShouldApplyTheTimeoutToTheWholeHandshake(int timeoutMillis) {
+        // each step is faster than the timeout, all of them take 280ms at least
+        server.withReplyDelay(Duration.ofMillis(20));
+
+        Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass");
+        assertThrows(SocketTimeoutException.class,
+                () -> socket.connect(InetSocketAddress.createUnresolved("example.org", 80), timeoutMillis));
+
+        assertThat(socket.isClosed(), is(true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, TIMEOUT_MILLIS})
+    void itShouldConnectThroughSlowProxyAndKeepTheReadTimeoutOfTheSocket(int timeoutMillis) throws IOException {
+        server.withReplyDelay(Duration.ofMillis(10));
+
+        try (Socks5Socket socket = new Socks5Socket(server.getAddress(), "user", "pass")) {
+            socket.setSoTimeout(1); // applies to the connection, not to connecting
+
+            socket.connect(InetSocketAddress.createUnresolved("example.org", 80), timeoutMillis);
+
+            assertThat(socket.getSoTimeout(), is(1));
         }
     }
 

@@ -4,13 +4,17 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.Socket;
 import java.net.SocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 
 import static java.util.Objects.requireNonNull;
 
@@ -98,7 +102,7 @@ public final class Socks5Socket extends Socket {
      * Connects to the proxy and asks it to connect to the given endpoint.
      *
      * @param endpoint the target, preferably unresolved so that the proxy resolves the hostname
-     * @param timeout  the timeout in milliseconds for connecting to the proxy and for the SOCKS handshake, 0 for none
+     * @param timeout  the timeout in milliseconds for connecting to the proxy and the SOCKS handshake altogether, 0 for none
      */
     @Override
     public void connect(SocketAddress endpoint, int timeout) throws IOException {
@@ -108,13 +112,16 @@ public final class Socks5Socket extends Socket {
 
         // resolves the proxy's host for each connection, like the JDK's SOCKS support does: e.g. the host of a tor
         // sidecar might not have been resolvable when the application started, or its address might have changed
-        super.connect(new InetSocketAddress(proxyAddress.getHostString(), proxyAddress.getPort()), timeout);
+        InetSocketAddress proxy = new InetSocketAddress(proxyAddress.getHostString(), proxyAddress.getPort());
+
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
+        super.connect(proxy, timeout);
 
         int previousTimeout = getSoTimeout();
         try {
-            setSoTimeout(timeout);
+            setSoTimeout(0);
 
-            DataInputStream in = new DataInputStream(getInputStream());
+            DataInputStream in = new DataInputStream(timeout == 0 ? getInputStream() : new DeadlineInputStream(getInputStream(), deadline));
             OutputStream output = getOutputStream();
             authenticate(in, output);
             requestConnect(in, output, target);
@@ -213,6 +220,38 @@ public final class Socks5Socket extends Socket {
             case 8 -> "address type not supported";
             default -> "reply code " + reply;
         };
+    }
+
+    /**
+     * Limits the time of all reads together: a slow proxy must not get the whole timeout for each of them.
+     */
+    private final class DeadlineInputStream extends FilterInputStream {
+        private final long deadline;
+
+        DeadlineInputStream(InputStream in, long deadline) {
+            super(in);
+            this.deadline = deadline;
+        }
+
+        @Override
+        public int read() throws IOException {
+            applyRemainingTime();
+            return super.read();
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) throws IOException {
+            applyRemainingTime();
+            return super.read(bytes, offset, length);
+        }
+
+        private void applyRemainingTime() throws IOException {
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (remaining <= 0) { // 0 would mean no timeout
+                throw new SocketTimeoutException("SOCKS proxy did not answer in time");
+            }
+            setSoTimeout((int) remaining);
+        }
     }
 
     @Override
