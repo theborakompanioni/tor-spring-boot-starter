@@ -30,6 +30,8 @@ dependencies {
     compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
     compileOnly 'org.springframework.boot:spring-boot-starter-actuator'
 
+    compileOnly 'io.micrometer:micrometer-core'
+
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
 
     // jackson-annotations are included to prevent compile warning "warning: unknown enum constant Include.NON_EMPTY".

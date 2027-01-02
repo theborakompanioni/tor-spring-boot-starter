@@ -3,3 +3,4 @@ org.tbk.tor.spring.config.TorWebFilterAutoConfiguration
 org.tbk.tor.spring.config.TorOnionServiceAutoConfiguration
 org.tbk.tor.spring.config.TorHttpClientAutoConfiguration
 org.tbk.tor.spring.config.TorHealthContributorAutoConfiguration
+org.tbk.tor.spring.config.TorMetricsAutoConfiguration
