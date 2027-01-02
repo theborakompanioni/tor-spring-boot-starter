@@ -1,0 +1,9 @@
+app.ip-service: 'https://check.torproject.org/api/ip'
+
+spring.security.user:
+  name: alice
+  password: wonderland
+
+management:
+  endpoints.web.exposure.include: health, info, metrics
+  endpoint.health.show-details: when-authorized
