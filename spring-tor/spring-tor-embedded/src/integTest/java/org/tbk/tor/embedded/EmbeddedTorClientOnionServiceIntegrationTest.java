@@ -17,6 +17,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -26,8 +27,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -134,20 +133,21 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
     }
 
     @Test
-    void itShouldNotBePublishedOrProvideSocksAddressIfTorDied() {
+    void itShouldStartTorAgainAndPublishAgainIfTorDied() throws IOException {
         File workingDirectory = workingDirectory("died");
-        OnionServiceDefinition onionService = onionService(new File(workingDirectory, "service"), 21023);
-        Set<ProcessHandle> otherProcesses = ProcessHandle.current().children().collect(Collectors.toSet());
+        HttpServer server = startHttpServer("still here");
+        OnionServiceDefinition onionService = onionService(new File(workingDirectory, "service"), server.getAddress().getPort());
 
-        try (EmbeddedTorClient torClient = EmbeddedTorClient.start(workingDirectory, List.of(onionService), STARTUP_TIMEOUT)) {
+        try (EmbeddedTorClient torClient = EmbeddedTorClient.start(workingDirectory, List.of(onionService), STARTUP_TIMEOUT);
+             CloseableHttpClient httpClient = SimpleTorHttpClient5Builder.tor(torClient).build()) {
             Awaitility.await()
                     .atMost(Duration.ofMinutes(3))
                     .pollInterval(Duration.ofMillis(200))
                     .until(() -> torClient.isPublished(onionService));
 
-            List<ProcessHandle> tor = ProcessHandle.current().children().filter(it -> !otherProcesses.contains(it)).toList();
-            assertThat(tor, hasSize(1));
-            tor.getFirst().destroyForcibly();
+            String onion = onionService.getOnionAddress().orElseThrow();
+            InetSocketAddress socksAddress = torClient.getSocksAddress();
+            TorProcess.of(workingDirectory).destroyForcibly();
 
             Awaitility.await()
                     .atMost(Duration.ofSeconds(10))
@@ -157,6 +157,31 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
                         IllegalStateException e = assertThrows(IllegalStateException.class, torClient::getSocksAddress);
                         assertThat(e.getMessage(), containsString("not available"));
                     });
+            assertThrows(ConnectException.class, () -> fetchViaTor(httpClient, onion));
+
+            Awaitility.await()
+                    .atMost(Duration.ofMinutes(3))
+                    .pollInterval(Duration.ofMillis(50))
+                    .ignoreExceptions()
+                    .until(torClient::getSocksAddress, Objects::nonNull);
+            // publishing takes seconds: what the previous tor has published does not count
+            assertThat(torClient.isPublished(onionService), is(false));
+
+            Awaitility.await()
+                    .atMost(Duration.ofMinutes(4))
+                    .pollInterval(Duration.ofMillis(200))
+                    .until(() -> torClient.isPublished(onionService));
+
+            assertThat(onionService.getOnionAddress().orElseThrow(), is(onion));
+            assertThat(torClient.getSocksAddress(), is(socksAddress));
+            String body = Awaitility.await()
+                    .atMost(Duration.ofMinutes(3))
+                    .pollInterval(Duration.ofSeconds(11))
+                    .ignoreExceptions()
+                    .until(() -> fetchViaTorOrRenewIdentity(torClient, httpClient, onion), Objects::nonNull);
+            assertThat("with the client from before", body, is("still here"));
+        } finally {
+            server.stop(0);
         }
     }
 

@@ -2,17 +2,21 @@ package org.tbk.tor.embedded;
 
 import com.google.common.base.Throwables;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.tbk.tor.TorStartException;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.channels.ServerSocketChannel;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -120,11 +124,13 @@ class EmbeddedTorClientLifecycleIntegrationTest {
     @Test
     void itShouldBecomeReadyAgainAfterRestart() throws InterruptedException, TimeoutException {
         // the restart of a stalled start (see EmbeddedTorClient#awaitReady): restart a running tor for real
-        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory("restart"), List.of(), STARTUP_TIMEOUT)) {
+        File workingDirectory = workingDirectory("restart");
+        try (EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
             EmbeddedTorClient.Bootstrap tor = client.runtimeBootstrap();
             assertThat(tor.isReady(), is(true));
             assertThat(tor.progress(), is(100));
-            int socksPortBeforeRestart = client.getSocksAddress().getPort();
+            InetSocketAddress socksAddressBeforeRestart = client.getSocksAddress();
+            ProcessHandle processBeforeRestart = TorProcess.of(workingDirectory);
 
             long deadline = System.nanoTime() + STARTUP_TIMEOUT.toNanos();
             tor.restart(deadline);
@@ -132,9 +138,61 @@ class EmbeddedTorClientLifecycleIntegrationTest {
 
             assertThat(tor.isReady(), is(true));
             assertThat(tor.progress(), is(100));
-            // a new tor process has chosen a new free port ("auto"): the client provides the current one
-            assertThat("tor has been restarted", client.getSocksAddress().getPort(), is(not(socksPortBeforeRestart)));
+            assertThat("tor has been restarted", TorProcess.of(workingDirectory), is(not(processBeforeRestart)));
+            assertThat("clients may have been configured with it", client.getSocksAddress(), is(socksAddressBeforeRestart));
         }
+    }
+
+    @Test
+    void itShouldUseAnotherSocksPortIfThePreviousOneIsTaken() throws IOException {
+        File workingDirectory = workingDirectory("port-taken");
+        EmbeddedTorClient first = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT);
+        InetSocketAddress previous = first.getSocksAddress();
+        first.close();
+
+        // the port may be in use for a moment after tor has been stopped
+        ServerSocketChannel otherApplication = Awaitility.await()
+                .atMost(Duration.ofSeconds(10))
+                .ignoreExceptions()
+                .until(() -> ServerSocketChannel.open().bind(previous), Objects::nonNull);
+
+        try (otherApplication;
+             EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT)) {
+            assertThat(client.getSocksAddress().getPort(), is(not(previous.getPort())));
+        }
+    }
+
+    @Test
+    void itShouldNotStartTorAgainAfterClose() {
+        File workingDirectory = workingDirectory("close-after-tor-died");
+        EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT);
+        assertThat(watchdogs(), hasSize(1));
+
+        TorProcess.of(workingDirectory).destroyForcibly();
+        Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !client.isRunning());
+        client.close();
+
+        assertThat("nothing is left that could start tor", watchdogs(), is(empty()));
+        assertThat(TorProcess.find(workingDirectory).isPresent(), is(false));
+    }
+
+    @Test
+    void itShouldStopTorIfClosedWhileTorIsStartedAgain() {
+        File workingDirectory = workingDirectory("close-while-starting-again");
+        EmbeddedTorClient client = EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT);
+
+        TorProcess.of(workingDirectory).destroyForcibly();
+        Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !client.isRunning());
+        Awaitility.await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(10)).until(client::isRunning);
+        client.close();
+
+        assertThat(watchdogs(), is(empty()));
+        // the process may end a moment after tor has been told to stop
+        Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> TorProcess.find(workingDirectory).isEmpty());
+    }
+
+    private static List<Thread> watchdogs() {
+        return Thread.getAllStackTraces().keySet().stream().filter(it -> "embedded-tor-watchdog".equals(it.getName())).toList();
     }
 
     @Test

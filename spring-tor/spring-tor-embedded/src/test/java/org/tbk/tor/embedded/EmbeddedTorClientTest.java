@@ -3,11 +3,15 @@ package org.tbk.tor.embedded;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import io.matthewnelson.kmp.tor.runtime.core.ctrl.Reply;
+import io.matthewnelson.kmp.tor.runtime.core.net.Port;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorStartException;
 import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
@@ -55,11 +59,18 @@ class EmbeddedTorClientTest {
 
     @Test
     void itShouldLetTorChooseTheSocksPort() {
-        TorConfig config = TorConfig.Builder(builder -> EmbeddedTorClient.configure(builder, List.of()));
+        TorConfig config = TorConfig.Builder(builder -> EmbeddedTorClient.configure(builder, List.of(), null));
 
         // kmp-tor would default to 9050 if that port seems free, which races with other tor processes starting
         // at the same time (e.g. tests running in parallel): only one of them can bind the port
         assertThat(config.toString(), containsString("__SocksPort auto"));
+    }
+
+    @Test
+    void itShouldKeepTheSocksPortOfARestartedTor() {
+        TorConfig config = TorConfig.Builder(builder -> EmbeddedTorClient.configure(builder, List.of(), Port.Ephemeral.get(21080)));
+
+        assertThat(config.toString(), containsString("__SocksPort 21080"));
     }
 
     @ParameterizedTest
@@ -424,6 +435,27 @@ class EmbeddedTorClientTest {
         EmbeddedTorClient.awaitReady(tor, _ -> {
             throw new AssertionError("not asked");
         }, 60 * SECOND, tor);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void itShouldTellTheProgressOfASlowStart(CapturedOutput output) throws InterruptedException, TimeoutException {
+        FakeTor tor = new FakeTor(now -> now < 15 * SECOND ? 30 : 75).readyAt(25 * SECOND);
+
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 60 * SECOND, tor);
+
+        List<String> progress = output.getAll().lines().filter(it -> it.contains("Tor is starting")).toList();
+        assertThat(progress, contains(containsString("Tor is starting: 30%"), containsString("Tor is starting: 75%")));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void itShouldNotTellTheProgressOfAFastStart(CapturedOutput output) throws InterruptedException, TimeoutException {
+        FakeTor tor = new FakeTor(now -> now / SECOND * 10).readyAt(9 * SECOND);
+
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 60 * SECOND, tor);
+
+        assertThat(output.getAll(), not(containsString("Tor is starting")));
     }
 
     @Test

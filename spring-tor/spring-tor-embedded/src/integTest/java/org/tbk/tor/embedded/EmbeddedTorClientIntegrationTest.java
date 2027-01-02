@@ -109,10 +109,10 @@ class EmbeddedTorClientIntegrationTest {
 
     @Test
     void itShouldPublishOnionService() {
-        String virtualHost = onionService.getOnionAddress()
+        String onionAddress = onionService.getOnionAddress()
                 .orElseThrow(() -> new IllegalStateException("hostname file has not been written"));
 
         // v3 onion addresses consist of 56 base32 characters
-        assertThat(virtualHost, matchesPattern("^[a-z2-7]{56}\\.onion$"));
+        assertThat(onionAddress, matchesPattern("^[a-z2-7]{56}\\.onion$"));
     }
 }

@@ -1,6 +1,7 @@
 package org.tbk.tor.embedded;
 
 import com.google.common.base.Throwables;
+import com.google.common.util.concurrent.Uninterruptibles;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.matthewnelson.kmp.tor.resource.exec.tor.ResourceLoaderTorExec;
 import io.matthewnelson.kmp.tor.runtime.Action;
@@ -21,6 +22,7 @@ import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.TorStartException;
 
+import javax.annotation.Nullable;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -36,6 +38,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +52,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -61,6 +65,9 @@ import static java.util.Objects.requireNonNull;
  * <p>The Tor executable is provided by kmp-tor's resource artifacts and extracted into the working directory.
  * Onion services are configured when Tor starts and forward traffic to a port on {@code 127.0.0.1}.
  *
+ * <p>If Tor stops by itself while the client is in use, e.g. because its process was killed, the client starts it again
+ * until it is closed. Meanwhile, the SOCKS proxy is not available and no onion service is published.
+ *
  * <p>kmp-tor keeps a single Tor runtime per working directory for the lifetime of the JVM, and its configuration
  * is fixed when it is first created. Hence, a working directory can only be used by one running client at a time,
  * also across processes, and only ever with the same onion services within a JVM.
@@ -71,6 +78,9 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
     private static final int ONION_SERVICE_VERSION = 3;
 
     private static final Duration READY_POLL_INTERVAL = Duration.ofMillis(100);
+
+    // a usual start takes about 10 seconds: only tell the progress of slower ones
+    private static final Duration PROGRESS_LOG_INTERVAL = Duration.ofSeconds(10);
 
     // a healthy start can make no progress for several seconds, e.g. while it connects to its first relay
     private static final Duration SHORTEST_SENSIBLE_STALL_TIMEOUT = Duration.ofSeconds(10);
@@ -104,6 +114,12 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private final TorRuntime runtime;
 
+    private final Duration startupTimeout;
+
+    private final BootstrapStallPolicy stallPolicy;
+
+    private final Thread watchdog;
+
     private final AtomicBoolean closed = new AtomicBoolean();
 
     // onion addresses (without ".onion") of which tor has uploaded the descriptor to a directory
@@ -111,9 +127,15 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private final TorEvent.Observer publicationObserver;
 
-    private EmbeddedTorClient(File workingDirectory, TorRuntime runtime) {
+    private EmbeddedTorClient(File workingDirectory, TorRuntime runtime, Duration startupTimeout, BootstrapStallPolicy stallPolicy) {
         this.workingDirectory = requireNonNull(workingDirectory);
         this.runtime = requireNonNull(runtime);
+        this.startupTimeout = requireNonNull(startupTimeout);
+        this.stallPolicy = requireNonNull(stallPolicy);
+        this.watchdog = Thread.ofPlatform()
+                .daemon()
+                .name("embedded-tor-watchdog")
+                .unstarted(new TorWatchdog(new RestartableTor(), Clock.SYSTEM));
         // kmp-tor reuses the runtime of a working directory: observe per client, before tor is started
         this.publicationObserver = new TorEvent.Observer(TorEvent.HS_DESC.INSTANCE, null,
                 OnEvent.Executor.Immediate.INSTANCE, event -> uploadedOnionAddress(event).ifPresent(this::published));
@@ -160,7 +182,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * @param workingDirectory directory for Tor's executable, data and cache
      * @param onionServices   onion services to publish; they must target {@code 127.0.0.1} or a wildcard address
      * @param startupTimeout   how long to wait for Tor to become ready
-     * @param stallPolicy      decides when a Tor that is not ready yet is restarted; asked on the calling thread
+     * @param stallPolicy      decides when a Tor that is not ready yet is restarted; asked on the calling thread, or on
+     *                         a thread of the client if Tor has stopped by itself later and is started again
      * @return a running client; close it to stop Tor
      * @throws NullPointerException     if the startup timeout or the policy is null
      * @throws IllegalArgumentException if an onion service targets another address
@@ -192,8 +215,9 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
         EmbeddedTorClient client = null;
         try {
-            client = new EmbeddedTorClient(directory, createRuntime(directory, onionServices));
-            client.bootstrap(startupTimeout, stallPolicy);
+            client = new EmbeddedTorClient(directory, createRuntime(directory, onionServices), startupTimeout, stallPolicy);
+            client.bootstrap();
+            client.watchdog.start();
             return client;
         } catch (InterruptedException e) {
             stopOrRelease(client, directory);
@@ -219,9 +243,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         if (closed.get()) {
             throw new IllegalStateException("Tor SOCKS proxy is not available: the client has been closed");
         }
+        // the proxy of a tor that is started again accepts connections before it can route them
         IPSocketAddress socks = runtime.listeners().socks.stream()
+                .filter(_ -> runtime.isReady())
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Tor SOCKS proxy is not available"));
+                .orElseThrow(() -> new IllegalStateException("Tor SOCKS proxy is not available: Tor is not running or not ready yet"));
         try {
             return new InetSocketAddress(InetAddress.getByAddress(socks.address.address()), socks.port.value);
         } catch (UnknownHostException e) {
@@ -307,6 +333,9 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        // first: it must not start tor again after it has been stopped
+        watchdog.interrupt();
+        Uninterruptibles.joinUninterruptibly(watchdog);
         try {
             // join() is not interruptible: an interrupt must not leave tor running. It preserves the interrupt status.
             enqueue(Action.StopDaemon).join();
@@ -336,16 +365,41 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                 && restart.timeout().compareTo(SHORTEST_SENSIBLE_STALL_TIMEOUT) < 0;
     }
 
-    private void bootstrap(Duration timeout, BootstrapStallPolicy stallPolicy) throws InterruptedException {
-        long deadline = System.nanoTime() + timeout.toNanos();
+    private void bootstrap() throws InterruptedException {
+        log.info("Starting Tor. This can take a while, at most {}s.", seconds(startupTimeout));
+        long startedAt = System.nanoTime();
+        long deadline = startedAt + startupTimeout.toNanos();
         try {
             execute(Action.StartDaemon, deadline);
             awaitReady(runtimeBootstrap(), stallPolicy, deadline, Clock.SYSTEM);
+            log.info("Tor is ready after {}s", seconds(Duration.ofNanos(System.nanoTime() - startedAt).truncatedTo(ChronoUnit.MILLIS)));
         } catch (BootstrapTimeoutException e) {
-            throw new TorStartException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, e.restarts()), CHECK_NETWORK, e);
+            throw new TorStartException(notReadyMessage(startupTimeout, runtime.state().daemon.bootstrap, e.restarts()), CHECK_NETWORK, e);
         } catch (TimeoutException e) {
             // Tor did not even start in time
-            throw new TorStartException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, 0), CHECK_NETWORK, e);
+            throw new TorStartException(notReadyMessage(startupTimeout, runtime.state().daemon.bootstrap, 0), CHECK_NETWORK, e);
+        }
+    }
+
+    // package-private for tests
+    boolean isRunning() {
+        return !runtime.state().daemon.isOff;
+    }
+
+    private final class RestartableTor implements TorWatchdog.Tor {
+        @Override
+        public boolean isRunning() {
+            return EmbeddedTorClient.this.isRunning();
+        }
+
+        @Override
+        public void start() throws InterruptedException {
+            if (!isRunning()) {
+                // published by the tor that has stopped
+                publishedOnionAddresses.clear();
+            }
+            // does nothing if tor is running: a start that took too long goes on in the background
+            bootstrap();
         }
     }
 
@@ -464,6 +518,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         long startedAt = clock.nanoTime();
         int progress = tor.progress();
         long progressedAt = startedAt;
+        long loggedAt = startedAt;
         int restarts = 0;
         while (!tor.isReady()) {
             long now = clock.nanoTime();
@@ -474,6 +529,10 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             if (currentProgress != progress) {
                 progress = currentProgress;
                 progressedAt = now;
+            }
+            if (now - loggedAt >= PROGRESS_LOG_INTERVAL.toNanos()) {
+                log.info("Tor is starting: {}%", progress);
+                loggedAt = now;
             }
             BootstrapStatus status = new BootstrapStatus(progress, Duration.ofNanos(now - progressedAt),
                     Duration.ofNanos(now - startedAt), restarts, Duration.ofNanos(deadline - now));
@@ -527,9 +586,16 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                 env -> env.defaultEventExecutor = OnEvent.Executor.Immediate.INSTANCE
         );
 
+        // the port of the SOCKS proxy, null before the first start
+        AtomicReference<Port.Ephemeral> socksPort = new AtomicReference<>();
+
         // returns the existing runtime (and ignores this configuration) if one was created for the environment before
         return TorRuntime.Builder(environment, builder -> builder
-                .config((config, env) -> configure(config, onionServices))
+                // evaluated at each start
+                .config((config, env) -> configure(config, onionServices, socksPort.get()))
+                .observerStatic(RuntimeEvent.LISTENERS.INSTANCE, OnEvent.Executor.Immediate.INSTANCE, listeners -> listeners.socks.stream()
+                        .findFirst()
+                        .ifPresent(it -> socksPort.set(Port.Ephemeral.get(it.port.value))))
                 // tor only reports events that have been requested: publication of onion services (see isPublished)
                 .required(TorEvent.HS_DESC.INSTANCE)
                 .observerStatic(RuntimeEvent.ERROR.INSTANCE, it -> log.warn("Tor runtime error", it))
@@ -537,12 +603,25 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                 .observerStatic(RuntimeEvent.LOG.INFO.INSTANCE, EmbeddedTorClient::logInfo));
     }
 
-    static void configure(TorConfig.BuilderScope config, List<OnionServiceDefinition> onionServices) {
+    static void configure(TorConfig.BuilderScope config,
+                          List<OnionServiceDefinition> onionServices,
+                          @Nullable Port.Ephemeral previousSocksPort) {
         // let tor choose a free port: kmp-tor would use 9050 if it seems to be free, but another tor starting at the same
         // time can bind it first, and starting fails with "Failed to bind one of the listener ports".
         // __SocksPort is tor's variant of SocksPort that SAVECONF does not write to the torrc; kmp-tor uses it, too.
-        config.configure(TorOption.__SocksPort.INSTANCE, BuilderScopePort.Socks::auto);
+        // a restarted tor keeps its port, for clients that have been configured with it: kmp-tor falls back to a free
+        // port if it is taken.
+        config.configure(TorOption.__SocksPort.INSTANCE,
+                socks -> socksPort(socks, previousSocksPort));
         onionServices.forEach(it -> configureOnionService(config, it));
+    }
+
+    private static void socksPort(BuilderScopePort.Socks socks, @Nullable Port.Ephemeral previousPort) {
+        if (previousPort == null) {
+            socks.auto();
+        } else {
+            socks.port(previousPort);
+        }
     }
 
     private static void configureOnionService(TorConfig.BuilderScope config, OnionServiceDefinition onionService) {
