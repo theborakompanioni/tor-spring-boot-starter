@@ -1,5 +1,6 @@
 package org.tbk.tor.http.client;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.SchemePortResolver;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
@@ -12,24 +13,35 @@ import org.apache.hc.client5.http.io.HttpClientConnectionOperator;
 import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
 import org.apache.hc.core5.http.URIScheme;
 import org.apache.hc.core5.http.config.RegistryBuilder;
-import org.apache.hc.core5.http.io.SocketConfig;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.socks.Socks5Socket;
 
-import java.net.*;
-import java.util.Collections;
-import java.util.List;
+import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 
 import static java.util.Objects.requireNonNull;
 
 public final class SimpleTorHttpClient5Builder {
 
+    private static final String DEFAULT_ISOLATION_KEY = "tor-spring-boot-starter";
+
     private SimpleTorHttpClient5Builder() {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * Creates an {@link HttpClientBuilder} that routes all traffic through Tor.
+     *
+     * <p>All clients created with this method may share circuits: they use the same isolation key
+     * {@code "tor-spring-boot-starter"}. See {@link #tor(TorClient, String)} to separate them.
+     *
+     * @param torClient the Tor client
+     * @return an {@link HttpClientBuilder} pre-configured for Tor
+     */
     public static HttpClientBuilder tor(TorClient torClient) {
-        return custom(torClient.getSocksAddress());
+        // not the SOCKS support of the JDK: it sends the name of the OS user, or credentials of a global Authenticator
+        return tor(torClient, DEFAULT_ISOLATION_KEY);
     }
 
     /**
@@ -48,7 +60,7 @@ public final class SimpleTorHttpClient5Builder {
      */
     public static HttpClientBuilder tor(TorClient torClient, String isolationKey) {
         Socks5Socket.requireValidIsolationKey(isolationKey);
-        InetSocketAddress socksAddress = torClient.getSocksAddress();
+        requireNonNull(torClient);
 
         PoolingHttpClientConnectionManager cm = new PoolingHttpClientConnectionManagerBuilder() {
             @Override
@@ -56,69 +68,41 @@ public final class SimpleTorHttpClient5Builder {
                                                                             DnsResolver dnsResolver,
                                                                             TlsSocketStrategy tlsSocketStrategy) {
                 // the socket connects through the SOCKS proxy itself: no proxy is configured in the socket config
-                DetachedSocketFactory socketFactory = _ -> Socks5Socket.isolated(socksAddress, isolationKey);
+                DetachedSocketFactory socketFactory = _ -> Socks5Socket.isolated(currentSocksAddress(torClient), isolationKey);
                 return new DefaultHttpClientConnectionOperator(socketFactory, schemePortResolver, dnsResolver,
                         RegistryBuilder.<TlsSocketStrategy>create()
                                 .register(URIScheme.HTTPS.id, tlsSocketStrategy)
                                 .build());
             }
         }
-                .setDnsResolver(new SocksProxyFakeDnsResolver())
+                .setDnsResolver(new SocksProxyDnsResolver())
                 .build();
 
         return HttpClients.custom()
                 .setConnectionManager(cm);
     }
 
-    /**
-     * Creates an {@link HttpClientBuilder} that routes all traffic through the given SOCKS proxy address.
-     *
-     * <p>Uses the httpcomponents-client 5.4+ API: the SOCKS proxy is configured via
-     * {@link SocketConfig#getSocksProxyAddress()}, and a custom {@link DnsResolver} returns
-     * <em>unresolved</em> {@link InetSocketAddress} instances so that the SOCKS proxy (Tor)
-     * performs DNS resolution instead of the local system — preventing DNS leaks.
-     *
-     * @param socksProxyAddress the SOCKS proxy address (e.g. Tor's SOCKS port)
-     * @return an {@link HttpClientBuilder} pre-configured for Tor
-     * @see <a href="https://stackoverflow.com/questions/22937983/how-to-use-socks-5-proxy-with-apache-http-client-4/25203021#25203021">SO: SOCKS 5 proxy with Apache HTTP Client</a>
-     */
-    public static HttpClientBuilder custom(SocketAddress socksProxyAddress) {
-        requireNonNull(socksProxyAddress);
-
-        SocketConfig socketConfig = SocketConfig.custom()
-                .setSocksProxyAddress(socksProxyAddress)
-                .build();
-
-        PoolingHttpClientConnectionManager cm = PoolingHttpClientConnectionManagerBuilder.create()
-                .setDnsResolver(new SocksProxyFakeDnsResolver())
-                .setDefaultSocketConfig(socketConfig)
-                .build();
-
-        return HttpClients.custom()
-                .setConnectionManager(cm);
-    }
-
-    /**
-     * A DNS resolver that returns <em>unresolved</em> socket addresses so that DNS resolution
-     * is delegated to the SOCKS proxy (Tor) rather than being performed locally.
-     *
-     * <p>The {@link #resolve(String)} method is kept for backward compatibility and returns
-     * a loopback address that will never actually be used, because
-     * {@link #resolve(String, int)} is the method called by
-     * {@link org.apache.hc.client5.http.impl.io.DefaultHttpClientConnectionOperator} (since 5.5).
-     */
-    static final class SocksProxyFakeDnsResolver implements DnsResolver {
-
-        @Override
-        public InetAddress[] resolve(String host) {
-            // Fallback for the legacy single-arg resolve; should not be called in 5.5+.
-            return new InetAddress[]{InetAddress.getLoopbackAddress()};
+    // asked for each connection: an embedded tor can listen on another port after a restart
+    private static InetSocketAddress currentSocksAddress(TorClient torClient) throws ConnectException {
+        try {
+            return torClient.getSocksAddress();
+        } catch (IllegalStateException e) {
+            ConnectException notAvailable = new ConnectException(e.getMessage());
+            notAvailable.initCause(e);
+            throw notAvailable;
         }
+    }
+
+    /**
+     * Leaves the resolution of hostnames to the SOCKS proxy (Tor): local lookups would leak them outside of Tor.
+     */
+    static final class SocksProxyDnsResolver implements DnsResolver {
 
         @Override
-        public List<InetSocketAddress> resolve(String host, int port) {
-            // Return an *unresolved* address so the SOCKS proxy performs DNS resolution.
-            return Collections.singletonList(InetSocketAddress.createUnresolved(host, port));
+        @SuppressFBWarnings(value = "PZLA_PREFER_ZERO_LENGTH_ARRAYS", justification = "null has a meaning here")
+        public InetAddress[] resolve(String host) {
+            // the client connects to an unresolved address then
+            return null;
         }
 
         @Override

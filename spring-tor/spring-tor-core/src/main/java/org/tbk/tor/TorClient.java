@@ -17,6 +17,8 @@ public interface TorClient {
      * let the proxy resolve hostnames (e.g. by passing unresolved addresses) to avoid DNS leaks
      * and to be able to reach onion services.
      *
+     * <p>The address can change, e.g. if an embedded Tor is restarted: ask for it before each connection.
+     *
      * @return the address of the SOCKS5 proxy
      * @throws IllegalStateException if the proxy is not available, e.g. because Tor is not running
      */

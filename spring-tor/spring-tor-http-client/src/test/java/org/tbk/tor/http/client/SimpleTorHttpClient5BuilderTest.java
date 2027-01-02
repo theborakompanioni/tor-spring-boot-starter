@@ -1,20 +1,29 @@
 package org.tbk.tor.http.client;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.impl.classic.BasicHttpClientResponseHandler;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.tbk.tor.ExternalTorClient;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.socks.FakeSocks5Server;
 import org.tbk.tor.socks.FakeSocks5Server.ConnectRequest;
 
 import java.io.IOException;
+import java.net.Authenticator;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.PasswordAuthentication;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -41,6 +50,84 @@ class SimpleTorHttpClient5BuilderTest {
 
     private static String get(CloseableHttpClient client, String url) throws IOException {
         return client.execute(new HttpGet(url), new BasicHttpClientResponseHandler());
+    }
+
+    // hostnames are resolved by tor (address type 3), and neither the OS user name nor other data of the JVM is sent
+    private static ConnectRequest withoutIsolationKey(String host, int port) {
+        return new ConnectRequest("tor-spring-boot-starter", "tor-spring-boot-starter", 3, host, port);
+    }
+
+    @Test
+    void itShouldSendFixedCredentialsAndUnresolvedHostnameToTorWithoutIsolationKey() throws IOException {
+        try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(torClient).build()) {
+            get(client, "http://" + ONION + "/");
+        }
+
+        assertThat(tor.getRequests(), contains(withoutIsolationKey(ONION, 80)));
+    }
+
+    @Test
+    void itShouldSendFixedCredentialsAndUnresolvedHostnameToTorWithoutIsolationKeyForHttps() throws IOException {
+        // the request to the proxy is enough: the connection fails before the TLS handshake
+        tor.withConnectReply(5);
+
+        try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(torClient).disableAutomaticRetries().build()) {
+            assertThrows(IOException.class, () -> get(client, "https://" + ONION + "/"));
+        }
+
+        assertThat(tor.getRequests(), contains(withoutIsolationKey(ONION, 443)));
+    }
+
+    @Test
+    void itShouldNotSendCredentialsOfTheJvmToTor() throws IOException {
+        Authenticator previous = Authenticator.getDefault();
+        Authenticator.setDefault(new Authenticator() {
+            @Override
+            @SuppressFBWarnings(value = "HARD_CODE_PASSWORD", justification = "not a secret")
+            protected PasswordAuthentication getPasswordAuthentication() {
+                return new PasswordAuthentication("jvm-wide-user", "jvm-wide-password".toCharArray());
+            }
+        });
+
+        try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(torClient).build()) {
+            get(client, "http://" + ONION + "/");
+        } finally {
+            Authenticator.setDefault(previous);
+        }
+
+        assertThat(tor.getRequests(), contains(withoutIsolationKey(ONION, 80)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http", "https"})
+    void itShouldNotLookUpHostnamesLocally(String scheme) throws IOException {
+        tor.withConnectReply(5);
+        String host = scheme + ".via-tor.example.org";
+
+        for (HttpClientBuilder builder : List.of(
+                SimpleTorHttpClient5Builder.tor(torClient),
+                SimpleTorHttpClient5Builder.tor(torClient, "identity-a"))) {
+            try (CloseableHttpClient client = builder.disableAutomaticRetries().build()) {
+                assertThrows(IOException.class, () -> get(client, scheme + "://" + host + "/"));
+            }
+        }
+        InetAddress.getByName("localhost");
+
+        assertThat(tor.getRequests().stream().map(ConnectRequest::host).toList(), contains(host, host));
+        assertThat("local lookups are noticed", RecordingDnsResolverProvider.getLookups(), hasItem("localhost"));
+        assertThat(RecordingDnsResolverProvider.getLookups(), not(hasItem(host)));
+    }
+
+    @Test
+    void itShouldFollowRedirectsThroughTor() throws IOException {
+        tor.withNextResponse("302 Found", "Location: http://redirected.example.org/");
+
+        try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(torClient).build()) {
+            get(client, "http://" + ONION + "/");
+        }
+
+        assertThat(tor.getRequests(), contains(withoutIsolationKey(ONION, 80), withoutIsolationKey("redirected.example.org", 80)));
+        assertThat(RecordingDnsResolverProvider.getLookups(), not(hasItem("redirected.example.org")));
     }
 
     @Test
@@ -70,6 +157,41 @@ class SimpleTorHttpClient5BuilderTest {
     }
 
     @Test
+    void itShouldUseTheCurrentAddressOfTor() throws IOException {
+        // a restarted embedded tor listens on another port
+        try (FakeSocks5Server restartedTor = new FakeSocks5Server()) {
+            AtomicReference<InetSocketAddress> address = new AtomicReference<>(tor.getAddress());
+
+            try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(address::get).build()) {
+                get(client, "http://" + ONION + "/before");
+                address.set(restartedTor.getAddress());
+                get(client, "http://" + ONION + "/after");
+            }
+
+            assertThat(tor.getRequests(), hasSize(1));
+            assertThat(restartedTor.getRequests(), contains(withoutIsolationKey(ONION, 80)));
+        }
+    }
+
+    @Test
+    void itShouldFailToConnectWhileTorIsNotAvailable() throws IOException {
+        IllegalStateException notAvailable = new IllegalStateException("Tor SOCKS proxy is not available");
+        AtomicInteger asked = new AtomicInteger();
+
+        try (CloseableHttpClient client = SimpleTorHttpClient5Builder.tor(() -> {
+            asked.incrementAndGet();
+            throw notAvailable;
+        }).build()) {
+            // an I/O error, like any other failed connection
+            ConnectException e = assertThrows(ConnectException.class, () -> get(client, "http://" + ONION + "/"));
+
+            assertThat(e.getMessage(), is("Tor SOCKS proxy is not available"));
+            assertThat(e.getCause(), is(sameInstance(notAvailable)));
+            assertThat("not repeated", asked.get(), is(1));
+        }
+    }
+
+    @Test
     void itShouldRejectInvalidIsolationKeys() {
         assertThrows(IllegalArgumentException.class, () -> SimpleTorHttpClient5Builder.tor(torClient, ""));
         assertThrows(IllegalArgumentException.class, () -> SimpleTorHttpClient5Builder.tor(torClient, "x".repeat(256)));
@@ -77,18 +199,8 @@ class SimpleTorHttpClient5BuilderTest {
     }
 
     @Test
-    void itShouldNeverResolveHostnamesLocally() {
-        // a local DNS lookup would leak the hostname outside of tor (and fails for onion addresses anyway)
-        SimpleTorHttpClient5Builder.SocksProxyFakeDnsResolver resolver = new SimpleTorHttpClient5Builder.SocksProxyFakeDnsResolver();
-
-        List<InetSocketAddress> addresses = resolver.resolve(ONION, 80);
-        assertThat(addresses, hasSize(1));
-        assertThat("resolved by tor", addresses.getFirst().isUnresolved(), is(true));
-        assertThat(addresses.getFirst().getHostString(), is(ONION));
-        assertThat(addresses.getFirst().getPort(), is(80));
-
-        assertThat(resolver.resolveCanonicalHostname(ONION), is(ONION));
-        assertThat("legacy lookup returns a placeholder instead of resolving", resolver.resolve(ONION),
-                is(arrayContaining(InetAddress.getLoopbackAddress())));
+    void itShouldNotResolveCanonicalHostnames() {
+        // only used for Kerberos authentication: it must not look up the hostname outside of tor either
+        assertThat(new SimpleTorHttpClient5Builder.SocksProxyDnsResolver().resolveCanonicalHostname(ONION), is(ONION));
     }
 }
