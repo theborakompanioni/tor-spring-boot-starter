@@ -43,6 +43,8 @@ dependencies {
     testImplementation testFixtures(project(':spring-tor:spring-tor-embedded'))
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // spring boot only considers an application to be reactive if webflux is present
+    testRuntimeOnly 'org.springframework:spring-webflux'
 
     integTestImplementation testFixtures(project(':spring-tor:spring-tor-embedded'))
 

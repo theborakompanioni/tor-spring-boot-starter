@@ -3,23 +3,29 @@ package org.tbk.tor.spring.config;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Primary;
 import org.tbk.tor.OnionServiceDefinition;
 
 import java.io.File;
-import java.net.InetAddress;
-import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.Objects.requireNonNullElse;
 
 @Slf4j
 @AutoConfiguration(before = TorAutoConfiguration.class)
 @ConditionalOnBooleanProperty(value = "org.tbk.tor.enabled", matchIfMissing = true)
 @ConditionalOnWebApplication
+@ConditionalOnClass(WebServerApplicationContext.class)
+// spring boot only registers them with its web server auto-configuration, which an application may exclude
+@EnableConfigurationProperties(ServerProperties.class)
 public class TorOnionServiceAutoConfiguration {
 
     private final TorAutoConfigProperties properties;
@@ -28,53 +34,26 @@ public class TorOnionServiceAutoConfiguration {
         this.properties = requireNonNull(properties);
     }
 
+    /**
+     * Publishes the application itself, see {@link OnPublishableWebServerCondition}.
+     */
     @Primary
     @Bean("applicationOnionServiceDefinition")
-    @ConditionalOnMissingBean(name = "applicationOnionServiceDefinition")
-    @ConditionalOnBean(ServerProperties.class)
-    @Conditional(OnAutoPublishEnabledAndServerPortSpecified.class)
+    @ConditionalOnBooleanProperty(value = "org.tbk.tor.auto-publish-enabled", matchIfMissing = true)
+    // only an embedded tor can publish the application as onion service
+    @Conditional({OnModeCondition.Embedded.class, OnPublishableWebServerCondition.class})
     @SuppressFBWarnings("PATH_TRAVERSAL_IN")
     public OnionServiceDefinition applicationOnionServiceDefinition(ServerProperties serverProperties) {
-        Integer port = serverProperties.getPort();
-        if (port == null) {
-            throw new IllegalStateException("Cannot publish onion service for application. "
-                    + "Please specify 'server.port' or disable auto publishing with 'org.tbk.tor.auto-publish-enabled=false'");
-        }
+        int port = requireNonNullElse(serverProperties.getPort(), OnPublishableWebServerCondition.DEFAULT_SERVER_PORT);
 
-        String onionServiceDir = String.format("%s/%s", properties.getWorkingDirectory(), "spring_boot_app");
+        log.info("The application (port {}) will be published as onion service. "
+                + "To opt out, set 'org.tbk.tor.auto-publish-enabled=false'.", port);
 
         return OnionServiceDefinition.builder()
-                .directory(new File(onionServiceDir))
-                .virtualPort(properties.getVirtualPort())
+                .directory(new File(properties.workingDirectory(), "spring_boot_app"))
+                .virtualPort(properties.virtualPort())
                 .port(port)
-                .host(Optional.ofNullable(serverProperties.getAddress())
-                        .map(InetAddress::getHostAddress)
-                        .orElseGet(() -> InetAddress.getLoopbackAddress().getHostAddress()))
+                .host(OnPublishableWebServerCondition.TOR_TARGET_HOST)
                 .build();
-    }
-
-    static class OnAutoPublishEnabledAndServerPortSpecified extends AllNestedConditions {
-
-        OnAutoPublishEnabledAndServerPortSpecified() {
-            super(ConfigurationPhase.REGISTER_BEAN);
-        }
-
-        @ConditionalOnBooleanProperty(value = "org.tbk.tor.auto-publish-enabled", matchIfMissing = true)
-        static class OnAutoPublishEnabled {
-        }
-
-        @ConditionalOnProperty(name = "server.port")
-        static class OnServerPortSpecified {
-        }
-
-        @ConditionalOnProperty(name = "org.tbk.tor.mode", havingValue = "embedded", matchIfMissing = true)
-        static class OnEmbeddedMode {
-            // only an embedded tor can publish the application as onion service
-        }
-
-        @ConditionalOnMissingBean(OnionServiceDefinition.class)
-        static class OnMissingBean {
-            // do not publish the application if onion services are defined by the user
-        }
     }
 }
