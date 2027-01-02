@@ -57,6 +57,12 @@ test-integration:
 test-all:
     @./gradlew test integrationTest --rerun-tasks --no-parallel
 
+# test applications that import the published starter, e.g. `just test-downstream -PspringBootVersion=4.0.+` or `just test-downstream torTest`
+[group("development")]
+test-downstream *args='':
+    @./gradlew --no-parallel --no-configuration-cache -Prelease.version=0.0.0-SNAPSHOT publishNebulaPublicationToStagingDeployRepository
+    @./gradlew -p downstream-tests {{args}}
+
 # build javadocs
 [group("development")]
 javadoc:

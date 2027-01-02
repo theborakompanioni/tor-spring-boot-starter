@@ -1,0 +1,20 @@
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
+dependencies {
+    // the other way to get the versions of spring boot: unlike the plugin 'io.spring.dependency-management', which the
+    // other applications use, a platform does not override higher versions that a library requires
+    implementation platform(SpringBootPlugin.BOM_COORDINATES)
+    implementation 'org.springframework.boot:spring-boot-starter'
+
+    implementation libs.tor.starter
+}
+
+test {
+    // the versions without the starter
+    def expected = configurations.detachedConfiguration(
+            dependencies.platform(SpringBootPlugin.BOM_COORDINATES),
+            dependencies.create('org.springframework.boot:spring-boot')
+    ).incoming.resolutionResult.allComponents.collectEntries { [it.moduleVersion.name, it.moduleVersion.version] }
+    systemProperty 'expected.spring-boot', expected['spring-boot']
+    systemProperty 'expected.spring-core', expected['spring-core']
+}

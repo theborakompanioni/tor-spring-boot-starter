@@ -1,0 +1,12 @@
+# only what the main build does not use: see ../../gradle/libs.versions.toml for the version of spring boot
+[versions]
+nostr = "0.7.0"
+okhttp = "5.5.1"
+# as staged by `just test-downstream`
+tor = "0.0.0-SNAPSHOT"
+
+[libraries]
+nostr-relay-starter = { module = "io.github.theborakompanioni:nostr-relay-starter", version.ref = "nostr" }
+nostr-store-starter = { module = "io.github.theborakompanioni:nostr-store-starter", version.ref = "nostr" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+tor-starter = { module = "io.github.theborakompanioni:spring-tor-starter", version.ref = "tor" }

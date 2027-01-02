@@ -1,0 +1,58 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
+
+plugins {
+    alias(mainBuild.plugins.spring.boot) apply false
+}
+
+defaultTasks 'test'
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'org.springframework.boot'
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(25)
+        }
+    }
+
+    configurations.configureEach {
+        // always use the artifacts that have been staged last
+        resolutionStrategy.cacheChangingModulesFor 0, 'seconds'
+    }
+
+    dependencies {
+        testImplementation 'org.springframework.boot:spring-boot-starter-test'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+
+    tasks.withType(Test).configureEach {
+        testLogging {
+            events TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED
+            exceptionFormat = TestExceptionFormat.FULL
+        }
+    }
+
+    test {
+        useJUnitPlatform { excludeTags 'tor' }
+    }
+
+    // only where there are such tests: it would succeed without running any
+    if (fileTree('src/test').any { it.text.contains('@Tag("tor")') }) {
+        tasks.register('torTest', Test) {
+            group = 'verification'
+            description = 'Runs the tests that use the real Tor network.'
+            testClassesDirs = sourceSets.test.output.classesDirs
+            classpath = sourceSets.test.runtimeClasspath
+            useJUnitPlatform { includeTags 'tor' }
+            // the outcome depends on the network
+            outputs.upToDateWhen { false }
+            // all tors of a process share the binary in the first working directory, which is deleted after the test
+            forkEvery = 1
+            // each test starts tor in a new directory: it downloads the network directory, which gets stuck now and then
+            systemProperty 'org.tbk.tor.startup-timeout', '5m'
+            timeout = Duration.ofMinutes(20)
+        }
+    }
+}

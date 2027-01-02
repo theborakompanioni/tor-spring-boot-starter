@@ -6,5 +6,12 @@
   "constraints": {
     "java": "25"
   },
-  "minimumReleaseAge": "3 days"
+  "minimumReleaseAge": "3 days",
+  "packageRules": [
+    {
+      "description": "downstream-tests use the artifacts of this repository",
+      "matchPackageNames": ["io.github.theborakompanioni:spring-tor-*"],
+      "enabled": false
+    }
+  ]
 }

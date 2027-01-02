@@ -1,0 +1,45 @@
+// ordinary applications that import the published starter: not part of the main build, see build.gradle
+
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+def springBootVersion = providers.gradleProperty('springBootVersion').orNull
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        // the starter only comes from the staging directory of the main build, never from a public repository
+        exclusiveContent {
+            forRepository {
+                maven { url = file('../build/staging-deploy') }
+            }
+            filter {
+                includeModuleByRegex('io\\.github\\.theborakompanioni', 'spring-tor-.*')
+            }
+        }
+        mavenCentral()
+    }
+    versionCatalogs {
+        // the version of spring boot is the one of the main build, or e.g. -PspringBootVersion=4.0.+
+        mainBuild {
+            from(files('../gradle/libs.versions.toml'))
+            if (springBootVersion) {
+                version('springBootPlugin', springBootVersion)
+            }
+        }
+    }
+}
+
+rootProject.name = 'downstream-tests'
+
+include 'webmvc-app'
+include 'webflux-app'
+include 'plain-app'
+// the nostr starters are only built for one version of spring boot: the default one
+if (!springBootVersion) {
+    include 'nostr-relay-app'
+}
