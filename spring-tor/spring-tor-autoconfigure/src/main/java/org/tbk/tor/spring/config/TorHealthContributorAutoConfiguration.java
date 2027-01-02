@@ -104,7 +104,7 @@ public class TorHealthContributorAutoConfiguration {
                     .collect(Collectors.toMap(OnionServiceDefinition::getName, val -> {
                         return ImmutableMap.<String, Object>builder()
                                 .put("name", val.getName())
-                                .put("virtual_host", val.getVirtualHost().orElse("unknown"))
+                                .put("virtual_host", val.getOnionAddress().orElse("unknown"))
                                 .put("virtual_port", val.getVirtualPort())
                                 .put("host", val.getHost())
                                 .put("port", val.getPort())

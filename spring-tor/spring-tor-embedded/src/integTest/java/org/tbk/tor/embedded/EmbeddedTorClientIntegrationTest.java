@@ -107,7 +107,7 @@ class EmbeddedTorClientIntegrationTest {
 
     @Test
     void itShouldPublishOnionService() {
-        String virtualHost = onionService.getVirtualHostUncached()
+        String virtualHost = onionService.getOnionAddress()
                 .orElseThrow(() -> new IllegalStateException("hostname file has not been written"));
 
         // v3 onion addresses consist of 56 base32 characters

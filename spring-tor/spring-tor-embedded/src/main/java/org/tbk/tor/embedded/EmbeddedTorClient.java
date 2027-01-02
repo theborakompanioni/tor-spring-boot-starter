@@ -264,7 +264,7 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         if (closed.get()) {
             return false;
         }
-        return onionService.getVirtualHost()
+        return onionService.getOnionAddress()
                 .map(host -> host.endsWith(ONION_SUFFIX) ? host.substring(0, host.length() - ONION_SUFFIX.length()) : host)
                 .filter(publishedOnionAddresses::contains)
                 .isPresent();

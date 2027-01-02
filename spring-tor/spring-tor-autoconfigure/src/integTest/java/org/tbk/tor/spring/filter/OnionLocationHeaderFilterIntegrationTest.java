@@ -27,7 +27,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @Slf4j
-@SpringBootTest
+// the application is only published if it runs a web server
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
 @AutoConfigureMockMvc(print = MockMvcPrint.LOG_DEBUG, printOnlyOnFailure = false)
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
@@ -82,7 +83,7 @@ class OnionLocationHeaderFilterIntegrationTest {
 
     @Test
     void itShouldAddHeaderIfRequestIsSecure() throws Exception {
-        String expectedHeaderValue = String.format("http://%s/hello", onionService.getVirtualHostOrThrow());
+        String expectedHeaderValue = String.format("http://%s/hello", onionService.getOnionAddress().orElseThrow());
 
         mockMvc.perform(get("/hello").secure(true))
                 .andExpect(header().string("Onion-Location", expectedHeaderValue))

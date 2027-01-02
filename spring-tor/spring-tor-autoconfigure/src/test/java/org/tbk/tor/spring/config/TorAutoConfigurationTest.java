@@ -147,7 +147,7 @@ class TorAutoConfigurationTest {
                     assertThat(onionServiceBeans.values(), hasSize(1));
 
                     OnionServiceDefinition onionService = context.getBean(OnionServiceDefinition.class);
-                    assertThat("onion service has been created", onionService.getVirtualHostUncached().isPresent(), is(true));
+                    assertThat("onion service has been created", onionService.getOnionAddress().isPresent(), is(true));
 
                     // the embedded tor tells the health indicator when it has published the onion service
                     assertThat(context.getBean(OnionServicePublicationStatus.class).isPublished(onionService),
@@ -256,7 +256,7 @@ class TorAutoConfigurationTest {
                     assertThat(context.containsBean("applicationOnionServiceDefinition"), is(false));
                     assertThat(context.containsBean("onionLocationHeaderFilter"), is(true));
                     assertThat(context.containsBean("onionServiceInfoContributor"), is(true));
-                    assertThat(context.getBean(OnionServiceDefinition.class).getVirtualHost().orElseThrow(), is("external.onion"));
+                    assertThat(context.getBean(OnionServiceDefinition.class).getOnionAddress().orElseThrow(), is("external.onion"));
                     // the publication by an external tor cannot be observed: its onion services are checked right away
                     assertThat(context.getBeansOfType(OnionServicePublicationStatus.class).values(), is(empty()));
                     assertThat(context.containsBean("onionServiceHealthContributor"), is(true));

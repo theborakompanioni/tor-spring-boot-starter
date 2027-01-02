@@ -17,6 +17,8 @@ import java.util.Optional;
 @Builder
 public class OnionServiceDefinition {
 
+    private static final int DEFAULT_HTTP_PORT = 80;
+
     @Nullable
     String name;
 
@@ -32,8 +34,9 @@ public class OnionServiceDefinition {
     @NonNull
     File directory;
 
-    @Getter(value = AccessLevel.PRIVATE)
-    Supplier<String> virtualHostSupplier = Suppliers.memoize(this::getVirtualHostOrThrow);
+    // only remembers the address once tor has created it
+    @Getter(value = AccessLevel.NONE)
+    Supplier<String> onionAddress = Suppliers.memoize(this::readOnionAddress);
 
     public String getName() {
         return Optional.ofNullable(name)
@@ -48,38 +51,45 @@ public class OnionServiceDefinition {
         return port;
     }
 
-    public Optional<String> getVirtualHost() {
+    /**
+     * Returns the onion address, e.g. {@code <address>.onion}. Tor creates it when it publishes the onion service for the first time.
+     *
+     * @return the onion address, empty if Tor has not created it yet
+     */
+    public Optional<String> getOnionAddress() {
         try {
-            return Optional.of(virtualHostSupplier.get());
+            return Optional.of(onionAddress.get());
         } catch (IllegalStateException _) {
             return Optional.empty();
         }
     }
 
-    public Optional<String> getVirtualHostUncached() {
+    private String readOnionAddress() {
+        Path hostname = directory.toPath().resolve("hostname");
         try {
-            return Optional.of(getVirtualHostOrThrow());
-        } catch (IllegalStateException _) {
-            return Optional.empty();
-        }
-    }
-
-    public String getVirtualHostOrThrow() throws IllegalStateException {
-        try {
-            Path hostnamePath = Path.of(directory.getAbsolutePath(), "hostname");
-
-            return Files.readAllLines(hostnamePath, StandardCharsets.UTF_8).stream().findFirst()
+            return Files.readAllLines(hostname, StandardCharsets.UTF_8).stream().findFirst()
                     .filter(it -> !it.isBlank())
-                    .orElseThrow(() -> new IllegalStateException("File is empty: " + hostnamePath));
+                    .orElseThrow(() -> new IllegalStateException("File is empty: " + hostname));
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
     }
 
+    /**
+     * Returns the url at which the onion service is reachable, e.g. {@code http://<address>.onion}. It only contains
+     * the port if it is not the default one, and has no path and no slash at the end.
+     *
+     * @return the url, empty if the onion address is not known (see {@link #getOnionAddress()})
+     */
+    public Optional<String> getUrl() {
+        return getOnionAddress()
+                .map(it -> "http://" + it + (virtualPort == DEFAULT_HTTP_PORT ? "" : ":" + virtualPort));
+    }
+
     @Override
     public String toString() {
         return MoreObjects.toStringHelper(this)
-                .add("virtualHost", getVirtualHost().orElse("unknown"))
+                .add("onionAddress", getOnionAddress().orElse("unknown"))
                 .add("virtualPort", virtualPort)
                 .add("host", host)
                 .add("port", port)

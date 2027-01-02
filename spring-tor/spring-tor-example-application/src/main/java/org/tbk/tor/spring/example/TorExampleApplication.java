@@ -71,12 +71,12 @@ public class TorExampleApplication {
     }
 
     private void logOnionServiceInfo(OnionServiceDefinition onionService) {
-        Optional<String> httpUrl = onionService.getVirtualHost()
+        Optional<String> httpUrl = onionService.getOnionAddress()
                 .map(val -> "http://" + val + ":" + onionService.getVirtualPort());
 
         log.info("=================================================");
         log.info("url: {}", httpUrl.orElse("unavailable"));
-        log.info("virtual host: {}", onionService.getVirtualHost().orElse("unknown"));
+        log.info("virtual host: {}", onionService.getOnionAddress().orElse("unknown"));
         log.info("virtual port: {}", onionService.getVirtualPort());
         log.info("host: {}", onionService.getHost());
         log.info("port: {}", onionService.getPort());

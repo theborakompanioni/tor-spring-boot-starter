@@ -8,7 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpMethod;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.tbk.tor.OnionServiceDefinition;
 
 import java.io.IOException;
@@ -18,8 +18,6 @@ import static java.util.Objects.requireNonNull;
 @Slf4j
 public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
     private static final String HEADER_NAME = "Onion-Location";
-    private static final String ONION_URL_SCHEME = "http";
-    private static final int DEFAULT_HTTP_PORT = 80;
 
     public static OnionLocationHeaderFilter noop() {
         return new OnionLocationHeaderFilter();
@@ -83,14 +81,8 @@ public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
             return;
         }
 
-        String virtualHost = onionService.getVirtualHost().orElseThrow();
-        int virtualPort = onionService.getVirtualPort();
-
-        // the onion url is always served via http - only omit the port if it is the default http port
-        String onionUrl = ServletUriComponentsBuilder.fromRequestUri(request)
-                .scheme(ONION_URL_SCHEME)
-                .host(virtualHost)
-                .port(virtualPort == DEFAULT_HTTP_PORT ? -1 : virtualPort)
+        String onionUrl = UriComponentsBuilder.fromUriString(onionService.getUrl().orElseThrow())
+                .path(request.getRequestURI())
                 .build()
                 .toUriString();
 
@@ -100,7 +92,7 @@ public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
     @SuppressFBWarnings(value = "SERVLET_SERVER_NAME", justification = "reasonable usage")
     private boolean supportsAddingOnionLocationHeader(HttpServletRequest request, HttpServletResponse response) {
         boolean hasOnionLocationHeader = !response.getHeaders(HEADER_NAME).isEmpty();
-        boolean isVirtualHostnameAvailable = onionService.getVirtualHost().isPresent();
+        boolean isOnionAddressKnown = onionService.getOnionAddress().isPresent();
         boolean isAllowedOnLocalhostWithHttp = this.allowOnLocalhostWithHttp
                 && ("localhost".equals(request.getServerName())
                 || "127.0.0.1".equals(request.getServerName()));
@@ -115,7 +107,7 @@ public final class OnionLocationHeaderFilter extends OncePerRequestFilter {
 
         return !hasOnionLocationHeader
                 && isSupportedMethod
-                && isVirtualHostnameAvailable
+                && isOnionAddressKnown
                 && isSecureRequest
                 && isServedByNonOnionSite;
     }

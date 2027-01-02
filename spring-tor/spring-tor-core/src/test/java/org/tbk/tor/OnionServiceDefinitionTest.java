@@ -2,13 +2,12 @@ package org.tbk.tor;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
-import java.io.File;
 import java.io.IOException;
-import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Optional;
 
@@ -26,26 +25,6 @@ class OnionServiceDefinitionTest {
         assertThat(exception.getMessage(), containsString(""));
     }
 
-    @Test
-    void verifyExceptionOnMissingFiles() {
-        String directory = "./build/tmp/onion-service-definition-test";
-        OnionServiceDefinition definition = OnionServiceDefinition.builder()
-                .directory(new File(directory))
-                .virtualPort(80)
-                .port(8080)
-                .host(InetAddress.getLoopbackAddress().getHostAddress())
-                .build();
-
-        assertThat(definition.getVirtualHost(), is(Optional.empty()));
-
-        IllegalStateException exception = assertThrows(IllegalStateException.class,
-                definition::getVirtualHostOrThrow,
-                "Verify it throws exception as no hostname file is present");
-
-        assertThat(exception.getCause(), instanceOf(NoSuchFileException.class));
-        assertThat(exception.getMessage(), containsString(directory + "/hostname"));
-    }
-
     private static OnionServiceDefinition onionService(Path directory) {
         return OnionServiceDefinition.builder()
                 .directory(directory.toFile())
@@ -56,28 +35,38 @@ class OnionServiceDefinitionTest {
     }
 
     @Test
-    void itShouldRejectEmptyHostnameFile(@TempDir Path directory) throws IOException {
+    void itShouldNotKnowTheAddressIfTheHostnameFileIsEmpty(@TempDir Path directory) throws IOException {
         Files.writeString(directory.resolve("hostname"), "\n", StandardCharsets.UTF_8);
-        OnionServiceDefinition definition = onionService(directory);
 
-        IllegalStateException exception = assertThrows(IllegalStateException.class, definition::getVirtualHostOrThrow);
-        assertThat(exception.getMessage(), containsString("File is empty"));
-        assertThat(definition.getVirtualHost(), is(Optional.empty()));
-        assertThat(definition.getVirtualHostUncached(), is(Optional.empty()));
+        assertThat(onionService(directory).getOnionAddress(), is(Optional.empty()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"80, http://test.onion", "443, http://test.onion:443", "8080, http://test.onion:8080"})
+    void itShouldOnlyContainThePortInTheUrlIfItIsNotTheDefault(int virtualPort, String expected, @TempDir Path directory) throws IOException {
+        OnionServiceDefinition definition = OnionServiceDefinition.builder()
+                .directory(directory.toFile())
+                .virtualPort(virtualPort)
+                .port(8081)
+                .host("127.0.0.1")
+                .build();
+        assertThat("not yet written by tor", definition.getUrl(), is(Optional.empty()));
+
+        Files.writeString(directory.resolve("hostname"), "test.onion\n", StandardCharsets.UTF_8);
+        assertThat(definition.getUrl(), is(Optional.of(expected)));
     }
 
     @Test
-    void itShouldReadVirtualHostOnceTorHasWrittenIt(@TempDir Path directory) throws IOException {
+    void itShouldReadTheAddressOnceTorHasWrittenIt(@TempDir Path directory) throws IOException {
         OnionServiceDefinition definition = onionService(directory);
-        assertThat("not yet written by tor", definition.getVirtualHost(), is(Optional.empty()));
-        assertThat(definition.toString(), containsString("virtualHost=unknown"));
+        assertThat("not yet written by tor", definition.getOnionAddress(), is(Optional.empty()));
+        assertThat(definition.toString(), containsString("onionAddress=unknown"));
 
         Files.writeString(directory.resolve("hostname"), "first.onion\n", StandardCharsets.UTF_8);
-        assertThat(definition.getVirtualHost(), is(Optional.of("first.onion")));
-        assertThat(definition.toString(), allOf(containsString("virtualHost=first.onion"), containsString("port=8080")));
+        assertThat(definition.getOnionAddress(), is(Optional.of("first.onion")));
+        assertThat(definition.toString(), allOf(containsString("onionAddress=first.onion"), containsString("port=8080")));
 
         Files.writeString(directory.resolve("hostname"), "second.onion\n", StandardCharsets.UTF_8);
-        assertThat("cached once read", definition.getVirtualHost(), is(Optional.of("first.onion")));
-        assertThat(definition.getVirtualHostUncached(), is(Optional.of("second.onion")));
+        assertThat("cached once read", definition.getOnionAddress(), is(Optional.of("first.onion")));
     }
 }

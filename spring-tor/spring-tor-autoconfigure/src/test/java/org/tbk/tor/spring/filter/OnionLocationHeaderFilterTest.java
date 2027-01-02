@@ -231,7 +231,7 @@ class OnionLocationHeaderFilterTest {
     }
 
     @Test
-    void itShouldNotAddHeaderIfVirtualHostIsUnavailable() throws ServletException, IOException {
+    void itShouldNotAddHeaderIfOnionAddressIsUnknown() throws ServletException, IOException {
         prepareHttpsRequest("www.example.com");
         File directoryWithoutHostnameFile = new File("build/tmp/onion-location-header-filter-test-missing-hostname");
 

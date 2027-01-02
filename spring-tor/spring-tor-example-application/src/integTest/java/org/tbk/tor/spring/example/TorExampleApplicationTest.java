@@ -73,7 +73,7 @@ class TorExampleApplicationTest {
 
     @Test
     void itShouldPublishApplicationAsOnionService() {
-        String onionUrl = applicationOnionServiceDefinition.getVirtualHostOrThrow();
+        String onionUrl = applicationOnionServiceDefinition.getOnionAddress().orElseThrow();
 
         // v3 onion addresses consist of 56 base32 characters
         assertThat(onionUrl, matchesPattern("^[a-z2-7]{56}\\.onion$"));
@@ -83,7 +83,7 @@ class TorExampleApplicationTest {
     void itShouldVerifyServerIsReachableViaOnionUrl() throws URISyntaxException {
         URI url = new URIBuilder()
                 .setScheme("http")
-                .setHost(applicationOnionServiceDefinition.getVirtualHostOrThrow())
+                .setHost(applicationOnionServiceDefinition.getOnionAddress().orElseThrow())
                 .setPort(applicationOnionServiceDefinition.getVirtualPort())
                 .setPath("index.html")
                 .build();

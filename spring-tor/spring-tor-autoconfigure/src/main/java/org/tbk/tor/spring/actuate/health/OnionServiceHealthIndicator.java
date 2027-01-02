@@ -54,7 +54,7 @@ public class OnionServiceHealthIndicator extends AbstractHealthIndicator {
     protected void doHealthCheck(Health.Builder builder) {
         Map<String, Object> baseDetails = ImmutableMap.<String, Object>builder()
                 .put("name", onionService.getName())
-                .put("virtual_host", onionService.getVirtualHost().orElse("unknown"))
+                .put("virtual_host", onionService.getOnionAddress().orElse("unknown"))
                 .put("virtual_port", onionService.getVirtualPort())
                 .put("host", onionService.getHost())
                 .put("port", onionService.getPort())
@@ -80,7 +80,7 @@ public class OnionServiceHealthIndicator extends AbstractHealthIndicator {
     )
     @SneakyThrows(URISyntaxException.class)
     private void doHealthCheckInternal(Health.Builder builder) {
-        Optional<String> virtualHost = onionService.getVirtualHost();
+        Optional<String> virtualHost = onionService.getOnionAddress();
 
         if (virtualHost.isEmpty()) {
             log.warn("Cannot perform health check on onion service {}: Virtual host cannot be read", onionService.getName());

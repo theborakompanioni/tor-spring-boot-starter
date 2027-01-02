@@ -97,8 +97,8 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
                              .build())
                      .build()) {
 
-            String onionA = onionServiceA.getVirtualHostOrThrow();
-            String onionB = onionServiceB.getVirtualHostOrThrow();
+            String onionA = onionServiceA.getOnionAddress().orElseThrow();
+            String onionB = onionServiceB.getOnionAddress().orElseThrow();
             assertThat(onionA, matchesPattern(ONION_PATTERN));
             assertThat(onionB, matchesPattern(ONION_PATTERN));
             assertThat("each onion service has its own onion address", onionA, is(not(onionB)));
@@ -156,7 +156,7 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
         OnionServiceDefinition onionService = onionService(onionServiceDirectory.toFile(), 21021);
         try (EmbeddedTorClient _ = EmbeddedTorClient.start(workingDirectory, List.of(onionService), STARTUP_TIMEOUT)) {
             assertThat("onion address is derived from the existing key",
-                    onionService.getVirtualHostUncached().orElseThrow(), is(expectedHostname));
+                    onionService.getOnionAddress().orElseThrow(), is(expectedHostname));
         }
     }
 
