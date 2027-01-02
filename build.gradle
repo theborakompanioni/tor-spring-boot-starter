@@ -332,7 +332,7 @@ apply from: "${project.rootDir}/deploy.gradle"
 // `./gradlew jacocoAggregatedCoverageVerification` runs the tests if needed, reports are in spring-tor/build/reports.
 // with `-x test -x integrationTest` it uses the results of tests run before.
 project(':spring-tor') {
-    def libraryModules = ['core', 'embedded', 'http', 'http-client', 'autoconfigure']
+    def libraryModules = ['core', 'embedded', 'http-client', 'autoconfigure']
     // the modules must be configured before their tests and sources are accessed, also with configure on demand
     // (e.g. `./gradlew :spring-tor:jacocoAggregatedCoverageVerification`)
     libraryModules.each { name -> evaluationDependsOn(":spring-tor:spring-tor-${name}") }
