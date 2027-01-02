@@ -71,8 +71,12 @@ JRELEASER_NEXUS2_PASSWORD=<token password>
 ```
 No GitHub token is required: JReleaser neither creates tags nor GitHub releases.
 
-See [publishing.md](publishing.md) for signing with a local keyring. Alternatively, pass an ascii-armored key in memory
-with env variables `ORG_GRADLE_PROJECT_signingKey` and `ORG_GRADLE_PROJECT_signingPassword`.
+To sign with a local keyring, you need in your local `~/.gradle/gradle.properties`
+```properties
+signing.keyId=ABCDEF01
+signing.secretKeyRingFile=/home/user/.gnupg/secring.gpg
+```
+and pass `-Psigning.password=secret` on the command line. Alternatively, pass an ascii-armored key in memory with env variables `ORG_GRADLE_PROJECT_signingKey` and `ORG_GRADLE_PROJECT_signingPassword`.
 
 Shortcuts:
 - `just deploy-snapshot 0.13.0-SNAPSHOT`: deploy a snapshot
@@ -82,6 +86,10 @@ Shortcuts:
   `read -rs SIGNING_PASSWORD` to keep it out of the shell history) to include signing in a release check:
   Maven Central requires signatures, but neither the dry run nor JReleaser verifies them.
 - `just install 0.13.0-SNAPSHOT`: install all modules into the local maven repository (`~/.m2`)
+
+
+## JitPack
+Publishing on [JitPack](https://jitpack.io/docs/#publishing-on-jitpack) is done by creating a GitHub Release.
 
 
 ## Resources
