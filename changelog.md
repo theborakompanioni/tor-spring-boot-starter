@@ -77,6 +77,7 @@ address, which stays the same.
 - add health `tor`: whether Tor is available. Disable it with `management.health.tor.enabled=false`.
 - add metrics `tor.available` and `tor.onion.service.published`
 - add `OnionServiceDefinition#getUrl()` and `EmbeddedTorClient#isPublished(OnionServiceDefinition)`
+- add the `Onion-Location` header in WebFlux applications, too
 - add metadata of all properties: IDEs complete them, and show descriptions and default values
 
 ### Fixed
