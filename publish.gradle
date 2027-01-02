@@ -58,6 +58,33 @@ publishing {
     }
 }
 
+// dependencies that are published, i.e. that users of a module get
+def publishedDependencies = { Class type ->
+    ['api', 'implementation', 'compileOnlyApi', 'runtimeOnly'].collectMany { name ->
+        configurations.findByName(name)?.dependencies?.withType(type) ?: []
+    }
+}
+
+// Dependencies without a version get the one managed by spring boot. It is published as preferred version: applications with
+// another version of spring boot keep theirs. Gradle would let a required one win against a lower version of a platform,
+// and applications would run with two versions of spring boot. (A pom has no preferred versions, it contains normal ones.)
+afterEvaluate {
+    // a module can override managed versions in its own build file
+    def managedVersions = dependencyManagement.managedVersions
+    publishedDependencies(ExternalModuleDependency).findAll { !it.version }.each { dependency ->
+        def managedVersion = managedVersions["${dependency.group}:${dependency.name}".toString()]
+        if (managedVersion) {
+            dependency.version { prefer managedVersion }
+        }
+    }
+}
+// the nebula plugin replaces all versions by required ones, taken from the resolved dependencies: give it none to take them from
+publishing.publications.withType(MavenPublication).configureEach {
+    versionMapping {
+        allVariants { fromResolutionOf(configurations.detachedConfiguration()) }
+    }
+}
+
 // test fixtures are only used within this project
 pluginManager.withPlugin('java-test-fixtures') {
     ['testFixturesApiElements', 'testFixturesRuntimeElements'].each { variant ->
@@ -80,11 +107,9 @@ tasks.withType(PublishToMavenRepository).configureEach {
     }
 }
 
-// a published module must not depend on an unpublished one: users could not resolve it
+// a published module must not depend on an unpublished one, or on a dependency without a version: users could not resolve it
 def publishedProjectDependencies = {
-    ['api', 'implementation', 'compileOnlyApi', 'runtimeOnly'].collectMany { name ->
-        configurations.findByName(name)?.dependencies?.withType(ProjectDependency)?.collect { it.path } ?: []
-    }.unique()
+    publishedDependencies(ProjectDependency).collect { it.path }.unique()
 }
 afterEvaluate {
     // with configure on demand, plugins of other projects are only known after their evaluation
@@ -92,18 +117,26 @@ afterEvaluate {
 }
 def checkPublishedDependencies = tasks.register('checkPublishedDependencies') {
     group = 'verification'
-    description = 'Fails if this published module depends on modules that are not published.'
+    description = 'Fails if this published module depends on modules that are not published, or on dependencies without a version.'
     def modulePath = project.path
     def unpublished = provider {
         publishedProjectDependencies().findAll { !rootProject.project(it).tasks.names.contains('checkPublishedDependencies') }
     }
+    def unversioned = provider {
+        publishedDependencies(ExternalModuleDependency).findAll { !it.version }.collect { "${it.group}:${it.name}".toString() }.unique()
+    }
     inputs.property('unpublishedDependencies', unpublished)
+    inputs.property('unversionedDependencies', unversioned)
     doLast {
         if (unpublished.get()) {
             throw new GradleException("${modulePath} is published, but depends on unpublished modules: ${unpublished.get().join(', ')}")
+        }
+        if (unversioned.get()) {
+            throw new GradleException("${modulePath} is published, but has dependencies without a version: ${unversioned.get().join(', ')}")
         }
     }
 }
 tasks.named('check').configure {
     dependsOn checkPublishedDependencies
 }
+tasks.withType(AbstractPublishToMaven).configureEach { dependsOn checkPublishedDependencies }
