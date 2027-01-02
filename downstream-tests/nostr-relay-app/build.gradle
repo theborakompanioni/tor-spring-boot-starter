@@ -1,0 +1,19 @@
+apply plugin: 'io.spring.dependency-management'
+
+dependencies {
+    // an ordinary application: pages, a login, a database and a websocket of its own...
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    runtimeOnly 'com.h2database:h2'
+
+    // ...that also is a nostr relay...
+    implementation libs.nostr.relay.starter
+    implementation libs.nostr.store.starter
+
+    // ...and an onion service
+    implementation libs.tor.starter
+
+    testImplementation libs.okhttp
+}

@@ -1,0 +1,11 @@
+spring.security.user:
+  name: alice
+  password: wonderland
+
+app.relay.database: 'jdbc:sqlite:nostr.db'
+
+org.tbk.nostr:
+  relay.websocket-path: '/relay'
+  nip11:
+    enabled: true
+    relay-info.name: 'guestbook'
