@@ -6,7 +6,6 @@ import org.apache.hc.client5.http.SchemePortResolver;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.DefaultHttpClientConnectionOperator;
-import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.io.DetachedSocketFactory;
 import org.apache.hc.client5.http.io.HttpClientConnectionOperator;
@@ -19,12 +18,21 @@ import org.tbk.tor.socks.Socks5Socket;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
 
 public final class SimpleTorHttpClient5Builder {
 
-    private static final String DEFAULT_ISOLATION_KEY = "tor-spring-boot-starter";
+    /**
+     * The isolation key of all clients that are created without one.
+     */
+    public static final String DEFAULT_ISOLATION_KEY = "tor-spring-boot-starter";
+
+    // tor is slow: with the defaults of the client (5 and 25), requests soon wait for each other. more than 20 hardly speed up
+    // larger responses, and a server could take them for an attack.
+    private static final int MAX_CONNECTIONS_PER_HOST = 20;
+    private static final int MAX_CONNECTIONS = 100;
 
     private SimpleTorHttpClient5Builder() {
         throw new UnsupportedOperationException();
@@ -51,6 +59,8 @@ public final class SimpleTorHttpClient5Builder {
      * <p>All connections of the built client share the given key. Use a client per identity, e.g. per user
      * or per remote service, to prevent that their requests can be linked by observing a common circuit.
      *
+     * <p>The client opens at most 20 connections per host, and 100 altogether. Further requests wait.
+     *
      * <p>Requires {@code IsolateSOCKSAuth} on Tor's SOCKS port, which is enabled by default.
      * The key is sent to Tor as SOCKS username: it is not a secret, do not use sensitive data.
      *
@@ -59,10 +69,25 @@ public final class SimpleTorHttpClient5Builder {
      * @return an {@link HttpClientBuilder} pre-configured for Tor
      */
     public static HttpClientBuilder tor(TorClient torClient, String isolationKey) {
+        return tor(torClient, isolationKey, _ -> {
+        });
+    }
+
+    /**
+     * Like {@link #tor(TorClient, String)}, and lets the caller change the settings of the connections, e.g. their maximum number,
+     * the connect timeout or TLS. How they get to Tor, and where hostnames are resolved, cannot be changed.
+     *
+     * @param torClient             the Tor client
+     * @param isolationKey          the isolation key, 1 to 255 bytes in UTF-8
+     * @param connectionsCustomizer changes the settings of the connections
+     * @return an {@link HttpClientBuilder} pre-configured for Tor
+     */
+    public static HttpClientBuilder tor(TorClient torClient, String isolationKey,
+                                        Consumer<PoolingHttpClientConnectionManagerBuilder> connectionsCustomizer) {
         Socks5Socket.requireValidIsolationKey(isolationKey);
         requireNonNull(torClient);
 
-        PoolingHttpClientConnectionManager cm = new PoolingHttpClientConnectionManagerBuilder() {
+        PoolingHttpClientConnectionManagerBuilder connections = new PoolingHttpClientConnectionManagerBuilder() {
             @Override
             protected HttpClientConnectionOperator createConnectionOperator(SchemePortResolver schemePortResolver,
                                                                             DnsResolver dnsResolver,
@@ -75,11 +100,15 @@ public final class SimpleTorHttpClient5Builder {
                                 .build());
             }
         }
-                .setDnsResolver(new SocksProxyDnsResolver())
-                .build();
+                .setMaxConnPerRoute(MAX_CONNECTIONS_PER_HOST)
+                .setMaxConnTotal(MAX_CONNECTIONS);
+
+        connectionsCustomizer.accept(connections);
 
         return HttpClients.custom()
-                .setConnectionManager(cm);
+                .setConnectionManager(connections
+                        .setDnsResolver(new SocksProxyDnsResolver()) // after the customizer: another one would bypass tor
+                        .build());
     }
 
     // asked for each connection: an embedded tor can listen on another port after a restart
