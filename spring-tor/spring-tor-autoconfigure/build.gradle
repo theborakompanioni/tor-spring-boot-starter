@@ -24,7 +24,7 @@ integrationTest {
 dependencies {
     api project(':spring-tor:spring-tor-core')
     api project(':spring-tor:spring-tor-embedded')
-    api project(':spring-tor:spring-tor-http')
+    api project(':spring-tor:spring-tor-http-client')
 
     implementation 'org.springframework.boot:spring-boot-autoconfigure'
     compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
@@ -40,6 +40,7 @@ dependencies {
     annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
+    testImplementation testFixtures(project(':spring-tor:spring-tor-core'))
     testImplementation testFixtures(project(':spring-tor:spring-tor-embedded'))
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-actuator'
