@@ -43,8 +43,6 @@ class TorAutoConfigPropertiesMetadataTest {
                 Map.entry("virtual-port", 80),
                 Map.entry("external.socks-host", "127.0.0.1"),
                 Map.entry("external.socks-port", 9050),
-                Map.entry("health.timeout", "30s"),
-                Map.entry("health.path", NO_DEFAULT),
                 Map.entry("onion-location-header.enabled", true),
                 Map.entry("onion-location-header.allow-on-localhost-http", false)
         )));

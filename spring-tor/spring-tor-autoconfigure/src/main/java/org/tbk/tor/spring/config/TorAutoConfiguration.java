@@ -3,6 +3,7 @@ package org.tbk.tor.spring.config;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -16,6 +17,7 @@ import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
 import org.tbk.tor.embedded.BootstrapStallPolicy;
 import org.tbk.tor.embedded.EmbeddedTorClient;
+import org.tbk.tor.spring.actuate.OnionServicePublicationStatus;
 import org.tbk.tor.spring.config.TorAutoConfigProperties.ExternalProperties;
 
 import java.io.File;
@@ -72,6 +74,17 @@ public class TorAutoConfiguration {
                     requirePositive("startup-timeout", properties.startupTimeout()),
                     stallPolicy
             );
+        }
+
+        /**
+         * Tells health, info and metrics whether the embedded Tor has published the onion services.
+         */
+        @Bean
+        // declared after the client: the condition only sees beans that have been declared before
+        @ConditionalOnBean(EmbeddedTorClient.class)
+        @ConditionalOnMissingBean(OnionServicePublicationStatus.class)
+        OnionServicePublicationStatus onionServicePublicationStatus(EmbeddedTorClient torClient) {
+            return torClient::isPublished;
         }
     }
 

@@ -8,7 +8,6 @@ import org.springframework.boot.convert.DurationUnit;
 import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 
-import javax.annotation.Nullable;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 
@@ -27,7 +26,6 @@ import java.time.temporal.ChronoUnit;
  * @param autoPublishEnabled  Whether to publish the web server of the application as onion service.
  * @param virtualPort         Port at which the onion service of the application is reachable.
  * @param external            Connection to a Tor instance that is managed outside the application.
- * @param health              Health check of the onion services.
  * @param onionLocationHeader Response header that tells visitors about the onion service.
  */
 @ConfigurationProperties(
@@ -45,7 +43,6 @@ public record TorAutoConfigProperties(
         @DefaultValue("true") Boolean autoPublishEnabled,
         @DefaultValue("80") Integer virtualPort,
         @DefaultValue ExternalProperties external,
-        @DefaultValue HealthCheckProperties health,
         @DefaultValue OnionLocationHeaderProperties onionLocationHeader
 ) implements Validator {
     static final String PREFIX = "org.tbk.tor";
@@ -74,19 +71,6 @@ public record TorAutoConfigProperties(
     public record ExternalProperties(
             @DefaultValue("127.0.0.1") String socksHost,
             @DefaultValue("9050") Integer socksPort
-    ) {
-    }
-
-    /**
-     * Health check of the onion services.
-     *
-     * @param timeout How long the request to the path may take to connect, and then to be answered. Only used if a path
-     *                is set. If no unit is given, seconds are used.
-     * @param path    Path to request from the onion services through Tor, e.g. "/". They are only requested if it is set.
-     */
-    public record HealthCheckProperties(
-            @DefaultValue("30s") @DurationUnit(ChronoUnit.SECONDS) Duration timeout,
-            @Nullable String path
     ) {
     }
 

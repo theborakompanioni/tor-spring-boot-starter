@@ -1,141 +1,153 @@
 package org.tbk.tor.spring.actuate.health;
 
-import org.apache.http.HttpVersion;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpUriRequest;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.message.BasicStatusLine;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.mockito.ArgumentCaptor;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.tbk.tor.OnionServiceDefinition;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.HealthCheckProperties;
 
 import java.io.IOException;
-import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
 
+@ExtendWith(OutputCaptureExtension.class)
 class OnionServiceHealthIndicatorTest {
 
-    private static final HealthCheckProperties HEALTH_CHECK_PROPERTIES = new HealthCheckProperties(Duration.ofSeconds(5), "/health");
+    private static final Status STARTING = new Status("STARTING");
 
     @TempDir
     Path onionServiceDirectory;
 
-    private CloseableHttpClient torHttpClient;
+    private final AtomicLong nanoTime = new AtomicLong(Long.MAX_VALUE - 1); // may overflow like System.nanoTime()
+
+    private final AtomicBoolean published = new AtomicBoolean();
 
     private OnionServiceDefinition onionService;
 
     @BeforeEach
-    void setUp() {
-        this.torHttpClient = mock(CloseableHttpClient.class);
-        this.onionService = OnionServiceDefinition.builder()
+    void setUp() throws IOException {
+        this.onionService = onionService(80);
+        Files.writeString(onionServiceDirectory.resolve("hostname"), "test.onion\n", StandardCharsets.UTF_8);
+    }
+
+    private OnionServiceDefinition onionService(int virtualPort) {
+        return OnionServiceDefinition.builder()
                 .name("test")
                 .directory(onionServiceDirectory.toFile())
-                .virtualPort(80)
+                .virtualPort(virtualPort)
                 .host("127.0.0.1")
                 .port(8080)
                 .build();
     }
 
-    private Health health() {
-        return new OnionServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, onionService, torHttpClient).health();
+    private OnionServiceHealthIndicator observable() {
+        return new OnionServiceHealthIndicator(onionService, _ -> published.get(), nanoTime::get);
     }
 
-    private void writeHostname() throws IOException {
-        Files.writeString(onionServiceDirectory.resolve("hostname"), "test.onion\n", StandardCharsets.UTF_8);
+    private OnionServiceHealthIndicator notObservable() {
+        return new OnionServiceHealthIndicator(onionService, null);
     }
 
-    @Test
-    void itShouldBeUnknownIfVirtualHostCannotBeRead() {
-        Health health = health();
-
-        assertThat(health.getStatus(), is(Status.UNKNOWN));
-        assertThat(health.getDetails().get("virtual_host"), is("unknown"));
-        verifyNoInteractions(torHttpClient);
+    private void pass(Duration duration) {
+        nanoTime.addAndGet(duration.toNanos());
     }
 
     @Test
-    void itShouldBeUpIfOnionServiceResponds() throws IOException {
-        writeHostname();
-        CloseableHttpResponse response = mock(CloseableHttpResponse.class);
-        when(response.getStatusLine()).thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, 200, "OK"));
-        when(torHttpClient.execute(any(HttpUriRequest.class))).thenReturn(response);
+    void itShouldBeStartingUntilItIsPublished() {
+        OnionServiceHealthIndicator indicator = observable();
 
-        Health health = health();
+        pass(Duration.ofMinutes(5).minusSeconds(1));
+        Health starting = indicator.health();
+        assertThat(starting.getStatus(), is(STARTING));
+        assertThat(starting.getDetails(), is(Map.of("name", "test", "url", "http://test.onion", "published", false)));
 
-        assertThat(health.getStatus(), is(Status.UP));
-        assertThat(health.getDetails().get("status_code"), is(200));
-        assertThat(health.getDetails().get("virtual_host"), is("test.onion"));
-
-        ArgumentCaptor<HttpUriRequest> request = ArgumentCaptor.forClass(HttpUriRequest.class);
-        verify(torHttpClient).execute(request.capture());
-        assertThat(request.getValue(), is(instanceOf(HttpGet.class)));
-        assertThat(request.getValue().getURI().toString(), is("http://test.onion:80/health"));
-        verify(response).close();
+        published.set(true);
+        Health up = indicator.health();
+        assertThat(up.getStatus(), is(Status.UP));
+        assertThat(up.getDetails(), is(Map.of("name", "test", "url", "http://test.onion", "published", true)));
     }
 
     @Test
-    void itShouldBeDownIfOnionServiceIsUnreachable() throws IOException {
-        writeHostname();
-        when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
+    void itShouldBeDownIfItIsNotPublishedInTime() {
+        OnionServiceHealthIndicator indicator = observable();
 
-        Health health = health();
-
-        assertThat(health.getStatus(), is(Status.DOWN));
-        assertThat(health.getDetails().get("error"), is(notNullValue()));
-    }
-
-    @Test
-    void itShouldBeDownWithoutRequestIfNotPublishedYet() throws IOException {
-        writeHostname();
-
-        Health health = new OnionServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, onionService, torHttpClient, _ -> false).health();
-
+        pass(Duration.ofMinutes(5));
+        Health health = indicator.health();
         assertThat(health.getStatus(), is(Status.DOWN));
         assertThat(health.getDetails().get("published"), is(false));
-        assertThat(health.getDetails().get("virtual_host"), is("test.onion"));
-        // a request before it is published can make the service seem unreachable for up to 15 minutes
-        verifyNoInteractions(torHttpClient);
+
+        published.set(true);
+        assertThat("published late", indicator.health().getStatus(), is(Status.UP));
     }
 
     @Test
-    void itShouldRequestOnceItIsPublished() throws IOException {
-        writeHostname();
-        when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new SocketTimeoutException("timeout"));
-        AtomicBoolean published = new AtomicBoolean();
-        OnionServiceHealthIndicator indicator = new OnionServiceHealthIndicator(HEALTH_CHECK_PROPERTIES, onionService,
-                torHttpClient, _ -> published.get());
-
+    void itShouldBeDownIfItIsNotPublishedAnymore() {
+        OnionServiceHealthIndicator indicator = observable();
+        published.set(true);
         indicator.health();
-        verifyNoInteractions(torHttpClient);
+
+        // e.g. tor died
+        published.set(false);
+
+        assertThat("not starting again", indicator.health().getStatus(), is(Status.DOWN));
+    }
+
+    @Test
+    void itShouldBeUnknownIfPublicationCannotBeObserved() {
+        Health health = notObservable().health();
+
+        assertThat(health.getStatus(), is(Status.UNKNOWN));
+        assertThat(health.getDetails(), is(Map.of("name", "test", "url", "http://test.onion")));
+    }
+
+    @Test
+    void itShouldOmitTheUrlIfOnionAddressIsUnknown() throws IOException {
+        Files.delete(onionServiceDirectory.resolve("hostname"));
+
+        Health health = notObservable().health();
+
+        assertThat(health.getStatus(), is(Status.UNKNOWN));
+        assertThat(health.getDetails(), is(Map.of("name", "test")));
+    }
+
+    @Test
+    void itShouldContainPortInUrlIfItIsNotTheDefault() {
+        this.onionService = onionService(8080);
+
+        assertThat(notObservable().health().getDetails().get("url"), is("http://test.onion:8080"));
+    }
+
+    @Test
+    void itShouldLogStatusChangesOnce(CapturedOutput output) {
+        OnionServiceHealthIndicator indicator = observable();
+        indicator.health(); // starting
 
         published.set(true);
         indicator.health();
-        verify(torHttpClient).execute(any(HttpUriRequest.class));
-    }
+        assertThat("nothing to worry about", output.getAll(), is(emptyString()));
 
-    @Test
-    void itShouldBeUnknownOnUnexpectedErrors() throws IOException {
-        writeHostname();
-        when(torHttpClient.execute(any(HttpUriRequest.class))).thenThrow(new IllegalStateException("unexpected"));
+        published.set(false);
+        indicator.health();
+        indicator.health();
+        published.set(true);
+        indicator.health();
+        indicator.health();
 
-        Health health = health();
-
-        assertThat(health.getStatus(), is(Status.UNKNOWN));
-        assertThat(health.getDetails().get("name"), is("test"));
+        assertThat(output.getAll().lines().toList(), contains(
+                allOf(containsString("WARN"), containsString("Onion service test is DOWN")),
+                allOf(containsString("INFO"), containsString("Onion service test is UP"))
+        ));
     }
 }

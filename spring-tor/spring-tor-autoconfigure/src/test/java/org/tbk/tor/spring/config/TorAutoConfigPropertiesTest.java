@@ -51,8 +51,6 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.startupTimeout(), is(Duration.ofSeconds(120)));
             assertThat(properties.onionLocationHeader().enabled(), is(true));
             assertThat(properties.onionLocationHeader().allowOnLocalhostHttp(), is(false));
-            assertThat(properties.health().timeout(), is(Duration.ofSeconds(30)));
-            assertThat(properties.health().path(), is(nullValue()));
             assertThat(properties.mode(), is(Mode.EMBEDDED));
             assertThat(properties.external().socksHost(), is("127.0.0.1"));
             assertThat(properties.external().socksPort(), is(9050));
@@ -83,7 +81,6 @@ class TorAutoConfigPropertiesTest {
                 "ORG_TBK_TOR_AUTO_PUBLISH_ENABLED",
                 "ORG_TBK_TOR_VIRTUAL_PORT",
                 "ORG_TBK_TOR_EXTERNAL_SOCKS_PORT",
-                "ORG_TBK_TOR_HEALTH_TIMEOUT",
                 "ORG_TBK_TOR_ONION_LOCATION_HEADER_ENABLED",
                 "ORG_TBK_TOR_ONION_LOCATION_HEADER_ALLOW_ON_LOCALHOST_HTTP"
         ).collect(toMap(identity(), _ -> ""));
@@ -174,9 +171,7 @@ class TorAutoConfigPropertiesTest {
                 "org.tbk.tor.auto-publish-enabled=false",
                 "org.tbk.tor.virtual-port=443",
                 "org.tbk.tor.startup-timeout=5s",
-                "org.tbk.tor.stall-timeout=45s",
-                "org.tbk.tor.health.timeout=7s",
-                "org.tbk.tor.health.path=/actuator/health"
+                "org.tbk.tor.stall-timeout=45s"
         ).run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
@@ -186,8 +181,6 @@ class TorAutoConfigPropertiesTest {
             assertThat(properties.virtualPort(), is(443));
             assertThat(properties.startupTimeout(), is(Duration.ofSeconds(5)));
             assertThat(properties.stallTimeout(), is(Duration.ofSeconds(45)));
-            assertThat(properties.health().timeout(), is(Duration.ofSeconds(7)));
-            assertThat(properties.health().path(), is("/actuator/health"));
         });
     }
 
@@ -195,15 +188,13 @@ class TorAutoConfigPropertiesTest {
     void itShouldBindDurationsWithoutUnitAsSeconds() {
         this.contextRunner.withPropertyValues(
                 "org.tbk.tor.startup-timeout=5",
-                "org.tbk.tor.stall-timeout=45",
-                "org.tbk.tor.health.timeout=7"
+                "org.tbk.tor.stall-timeout=45"
         ).run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
 
             TorAutoConfigProperties properties = context.getBean(TorAutoConfigProperties.class);
             assertThat(properties.startupTimeout(), is(Duration.ofSeconds(5)));
             assertThat(properties.stallTimeout(), is(Duration.ofSeconds(45)));
-            assertThat(properties.health().timeout(), is(Duration.ofSeconds(7)));
         });
     }
 

@@ -1,132 +1,90 @@
 package org.tbk.tor.spring.actuate.health;
 
-import com.google.common.collect.ImmutableMap;
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import lombok.SneakyThrows;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.utils.URIBuilder;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.util.EntityUtils;
-import org.springframework.boot.health.contributor.AbstractHealthIndicator;
 import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.health.contributor.Status;
 import org.tbk.tor.OnionServiceDefinition;
-import org.tbk.tor.spring.config.TorAutoConfigProperties.HealthCheckProperties;
+import org.tbk.tor.spring.actuate.OnionServicePublicationStatus;
+import org.tbk.tor.spring.actuate.OnionServiceStatus;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.util.Map;
-import java.util.Optional;
+import javax.annotation.Nullable;
+import java.time.Duration;
+import java.util.function.LongSupplier;
 
 import static java.util.Objects.requireNonNull;
 
-@Slf4j
-public class OnionServiceHealthIndicator extends AbstractHealthIndicator {
-    private final HealthCheckProperties healthCheckProperties;
-    private final OnionServiceDefinition onionService;
-    private final CloseableHttpClient torHttpClient;
-    private final OnionServicePublicationStatus publicationStatus;
-
-    public OnionServiceHealthIndicator(HealthCheckProperties healthCheckProperties,
-                                       OnionServiceDefinition onionService,
-                                       CloseableHttpClient torHttpClient) {
-        this(healthCheckProperties, onionService, torHttpClient, OnionServicePublicationStatus.ASSUME_PUBLISHED);
-    }
+/**
+ * Tells whether an onion service is published.
+ *
+ * <p>It is {@link #STARTING} until it is published, up afterwards, down if this takes longer than 5 minutes or if it is not
+ * published anymore (e.g. because Tor died), and unknown if the publication cannot be observed.
+ *
+ * <p>The service is not requested: a health check must be quick, and must not fail because of the network. Whether visitors
+ * can reach the service can only be told from outside the application.
+ */
+public final class OnionServiceHealthIndicator implements HealthIndicator {
 
     /**
-     * Creates an indicator that reports an onion service that is not published yet as down, without requesting it:
-     * a request before it is published can make it seem unreachable for up to 15 minutes.
+     * Tor has not published the onion service yet. Does not affect the overall health of the application.
      */
-    public OnionServiceHealthIndicator(HealthCheckProperties healthCheckProperties,
-                                       OnionServiceDefinition onionService,
-                                       CloseableHttpClient torHttpClient,
-                                       OnionServicePublicationStatus publicationStatus) {
-        this.healthCheckProperties = requireNonNull(healthCheckProperties);
+    public static final Status STARTING = new Status("STARTING");
+
+    // publishing usually takes seconds, and minutes at worst
+    private static final Duration PUBLICATION_TIMEOUT = Duration.ofMinutes(5);
+
+    private final OnionServiceDefinition onionService;
+    @Nullable
+    private final OnionServicePublicationStatus publicationStatus;
+    private final LongSupplier nanoTime;
+    private final long createdAt;
+    private final StatusChangeLog statusChangeLog;
+
+    private volatile boolean hasBeenPublished;
+
+    /**
+     * Creates an indicator.
+     *
+     * @param publicationStatus null if the publication cannot be observed, e.g. because an external Tor publishes the service
+     */
+    public OnionServiceHealthIndicator(OnionServiceDefinition onionService,
+                                       @Nullable OnionServicePublicationStatus publicationStatus) {
+        this(onionService, publicationStatus, System::nanoTime);
+    }
+
+    OnionServiceHealthIndicator(OnionServiceDefinition onionService,
+                                @Nullable OnionServicePublicationStatus publicationStatus,
+                                LongSupplier nanoTime) {
         this.onionService = requireNonNull(onionService);
-        this.torHttpClient = requireNonNull(torHttpClient);
-        this.publicationStatus = requireNonNull(publicationStatus);
+        this.publicationStatus = publicationStatus;
+        this.nanoTime = nanoTime;
+        this.createdAt = nanoTime.getAsLong();
+        this.statusChangeLog = new StatusChangeLog("Onion service " + onionService.getName());
     }
 
     @Override
-    protected void doHealthCheck(Health.Builder builder) {
-        Map<String, Object> baseDetails = ImmutableMap.<String, Object>builder()
-                .put("name", onionService.getName())
-                .put("virtual_host", onionService.getOnionAddress().orElse("unknown"))
-                .put("virtual_port", onionService.getVirtualPort())
-                .put("host", onionService.getHost())
-                .put("port", onionService.getPort())
-                .put("path", healthCheckProperties.getPath().orElse(""))
-                .put("timeout", healthCheckProperties.getTimeout())
-                .build();
-
-        try {
-            builder.withDetails(baseDetails);
-            doHealthCheckInternal(builder);
-        } catch (Exception e) {
-            log.error("Exception while performing onion service health check", e);
-
-            builder.unknown()
-                    .withException(e)
-                    .withDetails(baseDetails);
-        }
+    public Health health() {
+        Health health = check();
+        statusChangeLog.update(health);
+        return health;
     }
 
-    @SuppressFBWarnings(
-            value = "SECCRLFLOG",
-            justification = "It's acceptable to log OnionServiceDefinition details."
-    )
-    @SneakyThrows(URISyntaxException.class)
-    private void doHealthCheckInternal(Health.Builder builder) {
-        Optional<String> virtualHost = onionService.getOnionAddress();
+    private Health check() {
+        OnionServiceStatus service = OnionServiceStatus.of(onionService, publicationStatus);
+        return Health.status(status(service.published())).withDetails(service.toMap()).build();
+    }
 
-        if (virtualHost.isEmpty()) {
-            log.warn("Cannot perform health check on onion service {}: Virtual host cannot be read", onionService.getName());
-
-            builder.unknown();
-            return;
+    private Status status(@Nullable Boolean published) {
+        if (published == null) {
+            return Status.UNKNOWN;
         }
-
-        if (!publicationStatus.isPublished(onionService)) {
-            builder.down().withDetail("published", false);
-            return;
+        if (published) {
+            hasBeenPublished = true;
+            return Status.UP;
         }
+        return isStarting() ? STARTING : Status.DOWN;
+    }
 
-        if (log.isDebugEnabled()) {
-            log.debug("Performing health check on onion service {}", onionService.getName());
-        }
-
-        URI url = new URIBuilder(virtualHost.get())
-                .setScheme("http")
-                .setHost(virtualHost.get())
-                .setPort(onionService.getVirtualPort())
-                .setPath(healthCheckProperties.getPath().orElse(null))
-                .build();
-
-        RequestConfig requestConfig = RequestConfig.custom()
-                .setConnectionRequestTimeout((int) healthCheckProperties.getTimeout().toMillis())
-                .setConnectTimeout((int) healthCheckProperties.getTimeout().toMillis())
-                .setSocketTimeout((int) healthCheckProperties.getTimeout().toMillis())
-                .setRedirectsEnabled(false)
-                .build();
-
-        HttpGet request = new HttpGet(url);
-        request.setConfig(requestConfig);
-
-        try (CloseableHttpResponse response = torHttpClient.execute(request)) {
-            EntityUtils.consume(response.getEntity());
-
-            builder.up().withDetails(ImmutableMap.<String, Object>builder()
-                    .put("status_code", response.getStatusLine().getStatusCode())
-                    .put("reason_phrase", response.getStatusLine().getReasonPhrase())
-                    .build());
-        } catch (IOException e) {
-            log.warn("Exception while performing onion service health check: {}", e.getMessage());
-
-            builder.down()
-                    .withException(e);
-        }
+    private boolean isStarting() {
+        return !hasBeenPublished && nanoTime.getAsLong() - createdAt < PUBLICATION_TIMEOUT.toNanos();
     }
 }
