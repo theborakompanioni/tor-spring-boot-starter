@@ -2,10 +2,8 @@ app.name: tbk-tor-spring-boot-starter-demo (dev)
 app.description: A spring boot tor demo application
 
 spring.application.name: 'tbk-tor-spring-boot-starter-demo (dev)'
-spring.http.log-request-details: false
 
 server.port: 8080
-server.use-forward-headers: true
 server.compression.enabled: true
 
 management.server.port: 9001

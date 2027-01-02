@@ -1,10 +1,8 @@
 package org.tbk.tor.spring.example;
 
 import lombok.extern.slf4j.Slf4j;
-import org.apache.http.HttpResponse;
-import org.apache.http.client.HttpClient;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.util.EntityUtils;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationRunner;
@@ -18,6 +16,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
 import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.http.client.TorHttpClient;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -49,8 +48,7 @@ public class TorExampleApplication {
     private TorClient torClient;
 
     @Autowired
-    @Qualifier("torHttpClient")
-    private HttpClient torHttpClient;
+    private TorHttpClient torHttpClient;
 
     @Autowired
     @Qualifier("applicationOnionServiceDefinition")
@@ -71,12 +69,11 @@ public class TorExampleApplication {
     }
 
     private void logOnionServiceInfo(OnionServiceDefinition onionService) {
-        Optional<String> httpUrl = onionService.getOnionAddress()
-                .map(val -> "http://" + val + ":" + onionService.getVirtualPort());
+        Optional<String> httpUrl = onionService.getUrl();
 
         log.info("=================================================");
         log.info("url: {}", httpUrl.orElse("unavailable"));
-        log.info("virtual host: {}", onionService.getOnionAddress().orElse("unknown"));
+        log.info("onion address: {}", onionService.getOnionAddress().orElse("unknown"));
         log.info("virtual port: {}", onionService.getVirtualPort());
         log.info("host: {}", onionService.getHost());
         log.info("port: {}", onionService.getPort());
@@ -101,9 +98,7 @@ public class TorExampleApplication {
         return args -> {
             HttpGet req = new HttpGet("https://check.torproject.org/");
 
-            HttpResponse rsp = torHttpClient.execute(req);
-
-            String body = EntityUtils.toString(rsp.getEntity(), StandardCharsets.UTF_8);
+            String body = torHttpClient.httpClient().execute(req, response -> EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8));
 
             boolean containsErrorPhrase = body.toLowerCase(Locale.US).contains(errorPhraseIgnoreCase.toLowerCase(Locale.US));
             boolean containsSuccessPhrase = body.contains(successPhrase);

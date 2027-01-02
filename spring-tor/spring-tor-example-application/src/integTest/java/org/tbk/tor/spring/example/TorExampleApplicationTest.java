@@ -1,17 +1,20 @@
 package org.tbk.tor.spring.example;
 
 import lombok.extern.slf4j.Slf4j;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.utils.URIBuilder;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.util.EntityUtils;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.impl.classic.BasicHttpClientResponseHandler;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.util.Timeout;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthContributor;
+import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.tbk.tor.OnionServiceDefinition;
@@ -21,9 +24,6 @@ import org.tbk.tor.embedded.TorCacheSeed;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
 
@@ -42,7 +42,7 @@ import static org.hamcrest.Matchers.*;
 @ActiveProfiles("test")
 class TorExampleApplicationTest {
 
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    private static final Timeout REQUEST_TIMEOUT = Timeout.ofSeconds(30);
 
     // the default working directory, with the directory of the tor network: tor only has to connect
     @BeforeAll
@@ -64,6 +64,10 @@ class TorExampleApplicationTest {
     @Qualifier("applicationOnionServiceDefinition")
     private OnionServiceDefinition applicationOnionServiceDefinition;
 
+    @Autowired
+    @Qualifier("onionServiceHealthContributor")
+    private HealthContributor onionServiceHealth;
+
     @Test
     void contextLoads() {
         assertThat(torClient, is(notNullValue()));
@@ -80,18 +84,13 @@ class TorExampleApplicationTest {
     }
 
     @Test
-    void itShouldVerifyServerIsReachableViaOnionUrl() throws URISyntaxException {
-        URI url = new URIBuilder()
-                .setScheme("http")
-                .setHost(applicationOnionServiceDefinition.getOnionAddress().orElseThrow())
-                .setPort(applicationOnionServiceDefinition.getVirtualPort())
-                .setPath("index.html")
-                .build();
+    void itShouldVerifyServerIsReachableViaOnionUrl() {
+        String url = applicationOnionServiceDefinition.getUrl().orElseThrow() + "/index.html";
 
         RequestConfig requestConfig = RequestConfig.custom()
-                .setConnectionRequestTimeout((int) REQUEST_TIMEOUT.toMillis())
-                .setConnectTimeout((int) REQUEST_TIMEOUT.toMillis())
-                .setSocketTimeout((int) REQUEST_TIMEOUT.toMillis())
+                .setConnectionRequestTimeout(REQUEST_TIMEOUT)
+                .setConnectTimeout(REQUEST_TIMEOUT)
+                .setResponseTimeout(REQUEST_TIMEOUT)
                 .build();
 
         HttpGet request = new HttpGet(url);
@@ -113,12 +112,13 @@ class TorExampleApplicationTest {
 
         assertThat(body, containsString("<title>Tor Example Application</title>"));
         assertThat(body, containsString("<h1>It works!</h1>"));
+
+        Health health = ((HealthIndicator) onionServiceHealth).health();
+        assertThat(health.toString(), health.getStatus(), is(Status.UP));
     }
 
     private String fetch(HttpGet request) throws IOException {
-        try (CloseableHttpResponse response = torHttpClient.execute(request)) {
-            return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
-        }
+        return torHttpClient.execute(request, new BasicHttpClientResponseHandler());
     }
 
     // the onion service may not be published yet. tor does not ask a directory for the same descriptor again within

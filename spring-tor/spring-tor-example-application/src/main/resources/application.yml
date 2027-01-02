@@ -2,13 +2,11 @@ app.name: tbk-tor-spring-boot-starter-demo
 app.description: A spring boot tor demo application
 
 spring.application.name: 'tbk-tor-spring-boot-starter-demo'
-spring.http.log-request-details: false
 
 server.port: 8080
-server.use-forward-headers: true
 server.compression.enabled: true
 
-management.server.port: 9001
+management.server.port: 9001 # not published, unlike `server.port`
 
 # LOGGING
 logging.file.path: ./var/log
@@ -30,15 +28,13 @@ info.app:
 
 management.endpoint.health.show-details: 'always'
 management.endpoints.web.exposure.include: '*'
-management.info.tor.enabled: true
-management.info.onionService.enabled: true
-management.health.onionService.enabled: true
+management.health.tor.enabled: true # whether Tor's SOCKS proxy is available - default is `true`
+management.health.onion-service.enabled: true # whether the onion services are published - default is `true`
+management.info.tor.enabled: true # mode, SOCKS address and urls of the onion services - default is `true`
 
 org.tbk.tor:
-  enabled: true  # default is `true`
-  autoPublishEnabled: true # default is `true`
+  enabled: true # default is `true`
+  mode: embedded # default is `embedded`
+  auto-publish-enabled: true # default is `true`
   working-directory: 'tor-working-dir' # default is `tor-working-dir`
   startup-timeout: 120s # default is `120s`
-  health:
-    timeout: 15s # default is `30s`
-    path: '/index.html' # default is <none>
