@@ -2,11 +2,14 @@ package org.tbk.tor.embedded;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
+import io.matthewnelson.kmp.tor.runtime.core.ctrl.Reply;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.tbk.tor.OnionServiceDefinition;
+import org.tbk.tor.TorStartException;
 import org.tbk.tor.embedded.BootstrapStallPolicy.Action;
 
 import java.io.BufferedReader;
@@ -38,7 +41,7 @@ class EmbeddedTorClientTest {
 
     private static final long SECOND = Duration.ofSeconds(1).toNanos();
 
-    private static final BootstrapStallPolicy DEFAULT_POLICY = BootstrapStallPolicy.restartAfterNoProgress(Duration.ofSeconds(60));
+    private static final BootstrapStallPolicy RESTART_AFTER_A_MINUTE = BootstrapStallPolicy.restartAfterNoProgress(Duration.ofSeconds(60));
 
     private static OnionServiceDefinition onionServiceTargeting(String host) {
         return OnionServiceDefinition.builder()
@@ -78,7 +81,9 @@ class EmbeddedTorClientTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> EmbeddedTorClient.requireLocalTarget(onionService));
 
-        assertThat(e.getMessage(), containsString("forwards onion service traffic to 127.0.0.1"));
+        assertThat(e.getMessage(), allOf(
+                startsWith("Onion service 'test' targets host"),
+                containsString("forwards onion service traffic to 127.0.0.1")));
     }
 
     @Test
@@ -89,7 +94,7 @@ class EmbeddedTorClientTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> EmbeddedTorClient.requireLocalTarget(onionService));
 
-        assertThat(e.getMessage(), containsString("Cannot resolve host"));
+        assertThat(e.getMessage(), containsString("Cannot resolve host of onion service test"));
     }
 
     @Test
@@ -112,11 +117,50 @@ class EmbeddedTorClientTest {
 
         try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              var _ = channel.lock()) {
-            IllegalStateException e = assertThrows(IllegalStateException.class,
+            TorStartException e = assertThrows(TorStartException.class,
                     () -> EmbeddedTorClient.start(workingDirectory, List.of(), timeout));
 
             assertThat(e.getMessage(), containsString("is locked by this JVM"));
+            assertThat(e.getAction(), containsString("use another one"));
         }
+    }
+
+    @Test
+    void itShouldTellWhyTheWorkingDirectoryCannotBeUsed(@TempDir Path directory) throws IOException {
+        File notADirectory = Files.createFile(directory.resolve("file")).toFile();
+        Duration timeout = Duration.ofSeconds(1);
+
+        TorStartException e = assertThrows(TorStartException.class,
+                () -> EmbeddedTorClient.start(notADirectory, List.of(), timeout));
+
+        assertThat(e.getMessage(), is("Could not lock working directory " + notADirectory
+                + ": java.nio.file.FileAlreadyExistsException: " + notADirectory));
+        assertThat(e.getCause(), is(instanceOf(IOException.class)));
+    }
+
+    @Test
+    void itShouldTellTheReasonOfFailuresInOneLine() {
+        // the message of kmp-tor: "jobName: LOADCONF\nreplies: [\n    552 Invalid config file\n]"
+        Throwable rejectedByTor = Reply.Error.get(List.of(Reply.of("552", "Invalid config file")), "LOADCONF");
+
+        assertThat(EmbeddedTorClient.reason(rejectedByTor), is("Invalid config file"));
+        assertThat(EmbeddedTorClient.reason(new IOException("Tor exited early...")), is("java.io.IOException: Tor exited early..."));
+    }
+
+    @Test
+    void itShouldNotHideAFailureWithoutReason() {
+        Throwable rejectedWithoutReason = Reply.Error.get(List.of(Reply.of("552", ""), Reply.of("552", " ")), "LOADCONF");
+
+        assertThat(EmbeddedTorClient.reason(rejectedWithoutReason), is(rejectedWithoutReason.toString()));
+    }
+
+    @Test
+    void itShouldTellTheRootCauseOfUnexpectedFailures() {
+        IOException failure = new IOException("boom");
+
+        assertThat(EmbeddedTorClient.reasonWithRootCause(failure), is("java.io.IOException: boom"));
+        assertThat(EmbeddedTorClient.reasonWithRootCause(new IllegalStateException("outer", new IllegalArgumentException("inner", failure))),
+                is("java.lang.IllegalStateException: outer (root cause: java.io.IOException: boom)"));
     }
 
     @Test
@@ -129,10 +173,10 @@ class EmbeddedTorClientTest {
 
         try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              var _ = channel.lock()) {
-            assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.start(workingDirectory, servicesA, timeout));
+            assertThrows(TorStartException.class, () -> EmbeddedTorClient.start(workingDirectory, servicesA, timeout));
 
             // tor has not run in this working directory, hence it may still be used with other onion services
-            IllegalStateException e = assertThrows(IllegalStateException.class,
+            TorStartException e = assertThrows(TorStartException.class,
                     () -> EmbeddedTorClient.start(workingDirectory, servicesB, timeout));
             assertThat(e.getMessage(), containsString("is locked by this JVM"));
         }
@@ -154,7 +198,7 @@ class EmbeddedTorClientTest {
         try (BufferedReader output = new BufferedReader(new InputStreamReader(other.getInputStream(), StandardCharsets.UTF_8))) {
             assertThat("other process holds the lock", output.readLine(), is(LockHolder.LOCKED));
 
-            IllegalStateException e = assertThrows(IllegalStateException.class,
+            TorStartException e = assertThrows(TorStartException.class,
                     () -> EmbeddedTorClient.start(workingDirectory, List.of(), timeout));
 
             assertThat(e.getMessage(), containsString("in another process"));
@@ -191,7 +235,7 @@ class EmbeddedTorClientTest {
     void itShouldNotRestartTorThatIsReady() throws InterruptedException, TimeoutException {
         FakeTor tor = new FakeTor(_ -> 100).readyAt(0);
 
-        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 60 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 60 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -213,7 +257,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(now -> now < 10 * SECOND ? 0 : stuckAt);
         tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 120 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 120 * SECOND, tor);
 
         // a minute after the last progress
         assertThat(tor.restarts, contains(stuckAt == 0 ? 60 * SECOND : 70 * SECOND));
@@ -224,7 +268,7 @@ class EmbeddedTorClientTest {
         // e.g. on a slow network: a step every 50 seconds
         FakeTor tor = new FakeTor(now -> 5 * (now / (50 * SECOND))).readyAt(900 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 1000 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 1000 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -237,7 +281,7 @@ class EmbeddedTorClientTest {
         // and a restart would start the download from scratch
         FakeTor tor = new FakeTor(now -> now < 3 * SECOND ? 5 : progress).readyAt(300 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 400 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 400 * SECOND, tor);
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -248,7 +292,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(now -> now < 100 * SECOND ? 30 : 56);
         tor.onRestart = () -> tor.progressing(_ -> 100).readyAt(tor.now + 5 * SECOND);
 
-        EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor);
+        EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 200 * SECOND, tor);
 
         assertThat(tor.restarts, contains(160 * SECOND));
     }
@@ -257,7 +301,7 @@ class EmbeddedTorClientTest {
     void itShouldRestartRepeatedlyUntilTheDeadline() {
         FakeTor tor = new FakeTor(_ -> 5);
 
-        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor));
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 200 * SECOND, tor));
 
         assertThat(tor.restarts, contains(60 * SECOND, 120 * SECOND, 180 * SECOND));
     }
@@ -266,7 +310,7 @@ class EmbeddedTorClientTest {
     void itShouldTimeOutWithoutRestartIfDeadlineHasPassed() {
         FakeTor tor = new FakeTor(_ -> 0);
 
-        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 0, tor));
+        assertThrows(TimeoutException.class, () -> EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 0, tor));
 
         assertThat(tor.restarts, is(empty()));
     }
@@ -320,7 +364,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(_ -> 5);
 
         EmbeddedTorClient.BootstrapTimeoutException e = assertThrows(EmbeddedTorClient.BootstrapTimeoutException.class,
-                () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor));
+                () -> EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 200 * SECOND, tor));
 
         assertThat(e.restarts(), is(3));
     }
@@ -341,7 +385,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(_ -> 5).failingToRestartWith(failure);
 
         EmbeddedTorClient.BootstrapTimeoutException e = assertThrows(EmbeddedTorClient.BootstrapTimeoutException.class,
-                () -> EmbeddedTorClient.awaitReady(tor, DEFAULT_POLICY, 200 * SECOND, tor));
+                () -> EmbeddedTorClient.awaitReady(tor, RESTART_AFTER_A_MINUTE, 200 * SECOND, tor));
 
         assertThat(e.restarts(), is(1));
         assertThat(e.getCause(), is(sameInstance(failure)));
@@ -353,7 +397,7 @@ class EmbeddedTorClientTest {
         FakeTor tor = new FakeTor(_ -> 5);
         IllegalArgumentException failure = new IllegalArgumentException("boom");
 
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.awaitReady(tor, _ -> {
+        TorStartException e = assertThrows(TorStartException.class, () -> EmbeddedTorClient.awaitReady(tor, _ -> {
             throw failure;
         }, 60 * SECOND, tor));
 
@@ -366,7 +410,7 @@ class EmbeddedTorClientTest {
     void itShouldFailIfPolicyReturnsNoAction() {
         FakeTor tor = new FakeTor(_ -> 5);
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.awaitReady(tor, _ -> null, 60 * SECOND, tor));
 
         assertThat(e.getMessage(), containsString("stall policy returned no action"));
@@ -385,7 +429,7 @@ class EmbeddedTorClientTest {
     @Test
     void itShouldExplainWhyTorIsNotReady() {
         assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 5, 0), allOf(
-                containsString("did not become ready within PT2M"),
+                containsString("did not become ready within 120s"),
                 containsString("bootstrapped 5%"),
                 containsString("could not connect to any relay")
         ));
@@ -398,15 +442,15 @@ class EmbeddedTorClientTest {
     @Test
     void itShouldNotMentionRestartsIfTorWasNotRestarted() {
         assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45, 0),
-                is("Tor did not become ready within PT2M: bootstrapped 45%"));
+                is("Tor did not become ready within 120s: bootstrapped 45%"));
     }
 
     @Test
     void itShouldTellHowOftenTorWasRestartedWhenExplainingWhyItIsNotReady() {
         assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 45, 1),
-                is("Tor did not become ready within PT2M: bootstrapped 45% after 1 restart"));
+                is("Tor did not become ready within 120s: bootstrapped 45% after 1 restart"));
         assertThat(EmbeddedTorClient.notReadyMessage(Duration.ofMinutes(2), 5, 2),
-                is("Tor did not become ready within PT2M: bootstrapped 5% after 2 restarts, "
+                is("Tor did not become ready within 120s: bootstrapped 5% after 2 restarts, "
                         + "could not connect to any relay (is the network unavailable or is Tor blocked?)"));
     }
 

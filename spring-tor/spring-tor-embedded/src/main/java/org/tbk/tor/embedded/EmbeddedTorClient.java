@@ -1,5 +1,6 @@
 package org.tbk.tor.embedded;
 
+import com.google.common.base.Throwables;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.matthewnelson.kmp.tor.resource.exec.tor.ResourceLoaderTorExec;
 import io.matthewnelson.kmp.tor.runtime.Action;
@@ -11,12 +12,14 @@ import io.matthewnelson.kmp.tor.runtime.core.TorEvent;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorConfig;
 import io.matthewnelson.kmp.tor.runtime.core.config.TorOption;
 import io.matthewnelson.kmp.tor.runtime.core.config.builder.BuilderScopePort;
+import io.matthewnelson.kmp.tor.runtime.core.ctrl.Reply;
 import io.matthewnelson.kmp.tor.runtime.core.ctrl.TorCmd;
 import io.matthewnelson.kmp.tor.runtime.core.net.IPSocketAddress;
 import io.matthewnelson.kmp.tor.runtime.core.net.Port;
 import lombok.extern.slf4j.Slf4j;
 import org.tbk.tor.OnionServiceDefinition;
 import org.tbk.tor.TorClient;
+import org.tbk.tor.TorStartException;
 
 import java.io.Closeable;
 import java.io.File;
@@ -47,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNull;
 
@@ -80,6 +84,15 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     // a v3 onion address without ".onion": 56 base32 characters
     private static final Pattern ONION_ADDRESS_V3 = Pattern.compile("[a-z2-7]{56}");
+
+    // what the user can do if tor does not start, see TorStartException#getAction
+    private static final String CHECK_NETWORK = "Check the network connection, and whether a firewall or the network provider "
+            + "blocks Tor. If Tor only needs more time, use a longer startup timeout.";
+    private static final String CHANGE_WORKING_DIRECTORY = "Each running Tor needs a working directory of its own that it "
+            + "can create and write to: use another one, or stop the application that uses it.";
+    private static final String FIX_STALL_POLICY = "Fix the stall policy: it must return an action whenever it is asked.";
+    private static final String CHECK_CONFIGURATION = "Check that Tor can use its working directory and the directories and ports "
+            + "of the onion services. To see the configuration of Tor, enable debug logs of '" + EmbeddedTorClient.class.getName() + "'.";
 
     // guarded by "EmbeddedTorClient.class"
     private static final Map<File, List<String>> CONFIGURATION_BY_WORKING_DIRECTORY = new HashMap<>();
@@ -127,9 +140,9 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * @param startupTimeout   how long to wait for Tor to become ready
      * @return a running client; close it to stop Tor
      * @throws IllegalArgumentException if an onion service targets another address
-     * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, if the calling
-     *                                  thread is interrupted (its interrupt status is preserved), or if the working
+     * @throws TorStartException        if Tor cannot be started or does not become ready in time, or if the working
      *                                  directory is in use or was used with other onion services before
+     * @throws IllegalStateException    if the calling thread is interrupted (its interrupt status is preserved)
      */
     public static EmbeddedTorClient start(File workingDirectory,
                                           List<OnionServiceDefinition> onionServices,
@@ -151,10 +164,10 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * @return a running client; close it to stop Tor
      * @throws NullPointerException     if the startup timeout or the policy is null
      * @throws IllegalArgumentException if an onion service targets another address
-     * @throws IllegalStateException    if Tor cannot be started or does not become ready in time, if the policy
-     *                                  throws or returns no action (the policy's exception is the cause), if the
-     *                                  calling thread is interrupted (its interrupt status is preserved), or if
+     * @throws TorStartException        if Tor cannot be started or does not become ready in time, if the policy
+     *                                  throws or returns no action (the policy's exception is the cause), or if
      *                                  the working directory is in use or was used with other onion services before
+     * @throws IllegalStateException    if the calling thread is interrupted (its interrupt status is preserved)
      */
     public static EmbeddedTorClient start(File workingDirectory,
                                           List<OnionServiceDefinition> onionServices,
@@ -188,7 +201,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             throw new IllegalStateException("Interrupted while starting Tor", e);
         } catch (Throwable e) {
             stopOrRelease(client, directory);
-            throw e instanceof IllegalStateException illegalState ? illegalState : new IllegalStateException("Could not start Tor", e);
+            throw e instanceof TorStartException known ? known
+                    : new TorStartException("Could not start Tor: " + reasonWithRootCause(e), CHECK_CONFIGURATION, e);
         }
     }
 
@@ -257,11 +271,11 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
      * 15 minutes: afterwards, the service seems unreachable to that client for the rest of this time.
      *
      * @param onionService an onion service of this client
-     * @return true if it has been published, false if not yet, if it is not an onion service of this client or if
-     *         the client has been closed
+     * @return true if it has been published, false if not yet, if it is not an onion service of this client, if
+     *         the client has been closed or if Tor is not running anymore
      */
     public boolean isPublished(OnionServiceDefinition onionService) {
-        if (closed.get()) {
+        if (closed.get() || !runtime.isReady()) {
             return false;
         }
         return onionService.getOnionAddress()
@@ -328,10 +342,10 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             execute(Action.StartDaemon, deadline);
             awaitReady(runtimeBootstrap(), stallPolicy, deadline, Clock.SYSTEM);
         } catch (BootstrapTimeoutException e) {
-            throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, e.restarts()), e);
+            throw new TorStartException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, e.restarts()), CHECK_NETWORK, e);
         } catch (TimeoutException e) {
             // Tor did not even start in time
-            throw new IllegalStateException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, 0), e);
+            throw new TorStartException(notReadyMessage(timeout, runtime.state().daemon.bootstrap, 0), CHECK_NETWORK, e);
         }
     }
 
@@ -362,8 +376,22 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             enqueue(action).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (ExecutionException e) {
             String verb = action == Action.RestartDaemon ? "restart" : "start";
-            throw new IllegalStateException("Could not " + verb + " Tor", e.getCause());
+            throw new TorStartException("Could not " + verb + " Tor: " + reason(e.getCause()), CHECK_CONFIGURATION, e.getCause());
         }
+    }
+
+    // unexpected failures: the exception that was caught may not tell what went wrong
+    static String reasonWithRootCause(Throwable failure) {
+        Throwable rootCause = Throwables.getRootCause(failure);
+        return rootCause == failure ? reason(failure) : reason(failure) + " (root cause: " + reason(rootCause) + ")";
+    }
+
+    // tor's own words if it rejects its configuration: kmp-tor wraps them in several lines
+    static String reason(Throwable failure) {
+        String replies = failure instanceof Reply.Error rejected
+                ? rejected.replies.stream().map(it -> it.message).filter(it -> !it.isBlank()).collect(Collectors.joining(", "))
+                : "";
+        return replies.isEmpty() ? failure.toString() : replies;
     }
 
     // kmp-tor's blocking variants consume the interrupt status of the calling thread: wait on an own future instead
@@ -451,8 +479,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                     Duration.ofNanos(now - startedAt), restarts, Duration.ofNanos(deadline - now));
             if (decide(policy, status) == BootstrapStallPolicy.Action.RESTART) {
                 restarts++;
-                log.warn("Restarting Tor as decided by the stall policy (bootstrapped {}%, no progress for {}, restart {})",
-                        progress, status.sinceLastProgress(), restarts);
+                log.warn("Restarting Tor as decided by the stall policy (bootstrapped {}%, no progress for {}s, restart {})",
+                        progress, seconds(status.sinceLastProgress()), restarts);
                 try {
                     tor.restart(deadline);
                 } catch (TimeoutException e) {
@@ -470,16 +498,16 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
         try {
             action = policy.decide(status);
         } catch (RuntimeException e) {
-            throw new IllegalStateException("Could not start Tor: the stall policy failed", e);
+            throw new TorStartException("Could not start Tor: the stall policy failed: " + e, FIX_STALL_POLICY, e);
         }
         if (action == null) {
-            throw new IllegalStateException("Could not start Tor: the stall policy returned no action");
+            throw new TorStartException("Could not start Tor: the stall policy returned no action", FIX_STALL_POLICY, null);
         }
         return action;
     }
 
     static String notReadyMessage(Duration timeout, int bootstrapProgress, int restarts) {
-        String message = "Tor did not become ready within " + timeout + ": bootstrapped " + bootstrapProgress + "%";
+        String message = "Tor did not become ready within " + seconds(timeout) + "s: bootstrapped " + bootstrapProgress + "%";
         if (restarts > 0) {
             // the progress is the one of the restarted Tor: an earlier run may have got further
             message += " after " + restarts + (restarts == 1 ? " restart" : " restarts");
@@ -527,7 +555,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
 
     private static synchronized void acquire(File workingDirectory, List<OnionServiceDefinition> onionServices) {
         if (RUNNING_WORKING_DIRECTORIES.containsKey(workingDirectory)) {
-            throw new IllegalStateException("Tor is already running in working directory " + workingDirectory);
+            throw new TorStartException("Tor is already running in working directory " + workingDirectory,
+                    CHANGE_WORKING_DIRECTORY, null);
         }
 
         List<String> configuration = onionServices.stream()
@@ -535,9 +564,8 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
                 .toList();
         List<String> existingConfiguration = CONFIGURATION_BY_WORKING_DIRECTORY.get(workingDirectory);
         if (existingConfiguration != null && !existingConfiguration.equals(configuration)) {
-            throw new IllegalStateException(String.format(
-                    "Working directory %s has been used with other onion services before in this JVM: "
-                            + "use another working directory to start Tor with different onion services", workingDirectory));
+            throw new TorStartException("Working directory " + workingDirectory + " has been used with other onion services "
+                    + "before in this JVM", "Use another working directory to start Tor with different onion services.", null);
         }
 
         FileChannel lock = lockAgainstOtherProcesses(workingDirectory);
@@ -557,15 +585,15 @@ public final class EmbeddedTorClient implements TorClient, Closeable {
             createDirectories(workingDirectory.toPath());
             channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
             if (channel.tryLock() == null) {
-                throw new IllegalStateException("Tor is already running in working directory " + workingDirectory
-                        + " in another process");
+                throw new TorStartException("Tor is already running in working directory " + workingDirectory
+                        + " in another process", CHANGE_WORKING_DIRECTORY, null);
             }
             locked = true;
             return channel;
         } catch (OverlappingFileLockException e) {
-            throw new IllegalStateException("Working directory " + workingDirectory + " is locked by this JVM", e);
+            throw new TorStartException("Working directory " + workingDirectory + " is locked by this JVM", CHANGE_WORKING_DIRECTORY, e);
         } catch (IOException e) {
-            throw new IllegalStateException("Could not lock working directory " + workingDirectory, e);
+            throw new TorStartException("Could not lock working directory " + workingDirectory + ": " + e, CHANGE_WORKING_DIRECTORY, e);
         } finally {
             if (!locked) {
                 closeQuietly(channel);

@@ -10,6 +10,7 @@ import org.apache.hc.core5.util.Timeout;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.tbk.tor.OnionServiceDefinition;
+import org.tbk.tor.TorStartException;
 import org.tbk.tor.http.client.SimpleTorHttpClient5Builder;
 
 import java.io.File;
@@ -25,6 +26,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -83,12 +86,12 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
 
     @Test
     void itShouldPublishAndServeMultipleOnionServices() throws IOException {
-        File workingDirectory = workingDirectory("multiple");
+        File workingDirectory = workingDirectory("multiple services"); // tor must cope with spaces
         HttpServer serverA = startHttpServer("service-a");
         HttpServer serverB = startHttpServer("service-b");
 
-        OnionServiceDefinition onionServiceA = onionService(new File(workingDirectory, "service_a"), serverA.getAddress().getPort());
-        OnionServiceDefinition onionServiceB = onionService(new File(workingDirectory, "service_b"), serverB.getAddress().getPort());
+        OnionServiceDefinition onionServiceA = onionService(new File(workingDirectory, "service a"), serverA.getAddress().getPort());
+        OnionServiceDefinition onionServiceB = onionService(new File(workingDirectory, "service b"), serverB.getAddress().getPort());
 
         try (EmbeddedTorClient torClient = EmbeddedTorClient.start(workingDirectory, List.of(onionServiceA, onionServiceB), STARTUP_TIMEOUT);
              CloseableHttpClient httpClient = SimpleTorHttpClient5Builder.tor(torClient)
@@ -127,6 +130,33 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
         } finally {
             serverA.stop(0);
             serverB.stop(0);
+        }
+    }
+
+    @Test
+    void itShouldNotBePublishedOrProvideSocksAddressIfTorDied() {
+        File workingDirectory = workingDirectory("died");
+        OnionServiceDefinition onionService = onionService(new File(workingDirectory, "service"), 21023);
+        Set<ProcessHandle> otherProcesses = ProcessHandle.current().children().collect(Collectors.toSet());
+
+        try (EmbeddedTorClient torClient = EmbeddedTorClient.start(workingDirectory, List.of(onionService), STARTUP_TIMEOUT)) {
+            Awaitility.await()
+                    .atMost(Duration.ofMinutes(3))
+                    .pollInterval(Duration.ofMillis(200))
+                    .until(() -> torClient.isPublished(onionService));
+
+            List<ProcessHandle> tor = ProcessHandle.current().children().filter(it -> !otherProcesses.contains(it)).toList();
+            assertThat(tor, hasSize(1));
+            tor.getFirst().destroyForcibly();
+
+            Awaitility.await()
+                    .atMost(Duration.ofSeconds(10))
+                    .pollInterval(Duration.ofMillis(100))
+                    .untilAsserted(() -> {
+                        assertThat(torClient.isPublished(onionService), is(false));
+                        IllegalStateException e = assertThrows(IllegalStateException.class, torClient::getSocksAddress);
+                        assertThat(e.getMessage(), containsString("not available"));
+                    });
         }
     }
 
@@ -169,12 +199,12 @@ class EmbeddedTorClientOnionServiceIntegrationTest {
 
         List<OnionServiceDefinition> onionServices = List.of(onionService(notADirectory.toFile(), 21022));
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(workingDirectory, onionServices, STARTUP_TIMEOUT));
-        assertThat(e.getMessage(), containsString("Could not start Tor"));
+        assertThat("tells what tor complains about", e.getMessage(), startsWith("Could not start Tor: Invalid config file: "));
 
         // the working directory has been released: a second attempt fails for the same reason, not as "already running"
-        IllegalStateException retry = assertThrows(IllegalStateException.class,
+        TorStartException retry = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(workingDirectory, onionServices, STARTUP_TIMEOUT));
         assertThat(retry.getMessage(), containsString("Could not start Tor"));
     }

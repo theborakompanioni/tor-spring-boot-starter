@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.RetryingTest;
 import org.tbk.tor.OnionServiceDefinition;
+import org.tbk.tor.TorStartException;
 import org.tbk.tor.http.client.SimpleTorHttpClient5Builder;
 
 import java.io.File;
@@ -86,7 +87,7 @@ class EmbeddedTorClientIntegrationTest {
         List<OnionServiceDefinition> onionServices = List.of(onionService);
         Duration timeout = Duration.ofSeconds(1);
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(WORKING_DIRECTORY, onionServices, timeout));
 
         assertThat(e.getMessage(), containsString("already running"));
@@ -99,10 +100,11 @@ class EmbeddedTorClientIntegrationTest {
         List<OnionServiceDefinition> otherOnionServices = List.of();
         Duration timeout = Duration.ofSeconds(1);
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(WORKING_DIRECTORY, otherOnionServices, timeout));
 
         assertThat(e.getMessage(), containsString("other onion services"));
+        assertThat(e.getAction(), containsString("Use another working directory"));
     }
 
     @Test

@@ -55,11 +55,9 @@ public final class TorCacheSeed {
     // still one of the directory files by its name: removed with them
     private static final String INCOMPLETE_SUFFIX = ".part";
 
-    // the download is the only start exposed to a stalling network: it gets more time and more attempts than
-    // the defaults give, as every test that starts tor depends on it
+    // the download is the only start exposed to a stalling network: it gets more time than the default gives,
+    // as every test that starts tor depends on it
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofMinutes(5);
-
-    private static final BootstrapStallPolicy DOWNLOAD_STALL_POLICY = BootstrapStallPolicy.restartAfterNoProgress(Duration.ofSeconds(20));
 
     /**
      * Downloads the directory of the Tor network into the {@code cache} directory of the given directory.
@@ -106,7 +104,7 @@ public final class TorCacheSeed {
 
     private static void downloadWithTor(Path torDirectory) {
         // closing stops tor, which writes its files
-        EmbeddedTorClient.start(torDirectory.toFile(), List.of(), DOWNLOAD_TIMEOUT, DOWNLOAD_STALL_POLICY).close();
+        EmbeddedTorClient.start(torDirectory.toFile(), List.of(), DOWNLOAD_TIMEOUT).close();
     }
 
     private static boolean isFresh(Path seed) throws IOException {

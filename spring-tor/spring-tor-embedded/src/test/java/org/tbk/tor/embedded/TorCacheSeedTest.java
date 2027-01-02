@@ -188,7 +188,7 @@ class TorCacheSeedTest {
 
     @Test
     void itShouldFailWithTheCauseIfTheDownloadFails() {
-        IllegalStateException failure = new IllegalStateException("Tor did not become ready within PT5M: bootstrapped 5%");
+        IllegalStateException failure = new IllegalStateException("Tor did not become ready within 300s: bootstrapped 5%");
 
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> TorCacheSeed.seed(workingDirectory("a"), seedDirectory(), downloadDirectory(), _ -> {

@@ -3,6 +3,7 @@ package org.tbk.tor.embedded;
 import com.google.common.base.Throwables;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.junit.jupiter.api.Test;
+import org.tbk.tor.TorStartException;
 
 import java.io.File;
 import java.io.IOException;
@@ -50,7 +51,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
     void itShouldFailIfTorDoesNotBecomeReadyInTimeAndReleaseWorkingDirectory() {
         File workingDirectory = workingDirectory("timeout");
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ZERO));
         assertThat(e.getMessage(), containsString("did not become ready"));
 
@@ -64,10 +65,10 @@ class EmbeddedTorClientLifecycleIntegrationTest {
     void itShouldTellHowOftenTorWasRestartedIfItDoesNotBecomeReadyInTime() {
         File workingDirectory = workingDirectory("timeout-after-restarts");
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ofSeconds(5), _ -> BootstrapStallPolicy.Action.RESTART));
 
-        assertThat(e.getMessage(), matchesPattern("Tor did not become ready within PT5S: bootstrapped \\d+% after \\d+ restarts?\\b.*"));
+        assertThat(e.getMessage(), matchesPattern("Tor did not become ready within 5s: bootstrapped \\d+% after \\d+ restarts?\\b.*"));
     }
 
     @Test
@@ -78,6 +79,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
         try {
             IllegalStateException e = assertThrows(IllegalStateException.class,
                     () -> EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT));
+            assertThat("there is nothing to do about it", e, is(not(instanceOf(TorStartException.class))));
             assertThat("failure caused by interruption: " + Throwables.getStackTraceAsString(e),
                     e.getMessage(), containsString("Interrupted"));
             assertThat("interrupt flag is preserved", Thread.currentThread().isInterrupted(), is(true));
@@ -154,7 +156,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
         File workingDirectory = workingDirectory("stall-policy-throws");
         IllegalArgumentException failure = new IllegalArgumentException("boom");
 
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        TorStartException e = assertThrows(TorStartException.class,
                 () -> EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT, _ -> {
                     throw failure;
                 }));
@@ -181,7 +183,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
         // the client must create the directory itself. Tor need not become ready for that.
         File workingDirectory = newWorkingDirectory("permissions-" + System.nanoTime());
 
-        assertThrows(IllegalStateException.class, () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ZERO));
+        assertThrows(TorStartException.class, () -> EmbeddedTorClient.start(workingDirectory, List.of(), Duration.ZERO));
 
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.toPath())), is("rwx------"));
     }
@@ -199,7 +201,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
             assertThat("tor of the second client keeps running", second.getSocksAddress(), is(notNullValue()));
             assertThrows(IllegalStateException.class, first::getSocksAddress);
             assertThrows(IllegalStateException.class, first::newIdentity);
-            IllegalStateException e = assertThrows(IllegalStateException.class,
+            TorStartException e = assertThrows(TorStartException.class,
                     () -> EmbeddedTorClient.start(workingDirectory, List.of(), STARTUP_TIMEOUT));
             assertThat("working directory is still in use", e.getMessage(), containsString("already running"));
         }
@@ -234,7 +236,7 @@ class EmbeddedTorClientLifecycleIntegrationTest {
 
             assertThat("exactly one start succeeds", started, hasSize(1));
             assertThat(failures, hasSize(1));
-            assertThat(failures.getFirst(), is(instanceOf(IllegalStateException.class)));
+            assertThat(failures.getFirst(), is(instanceOf(TorStartException.class)));
             assertThat(failures.getFirst().getMessage(), containsString("already running"));
         } finally {
             executor.shutdownNow();
